@@ -494,13 +494,57 @@ public final class Ui {
 		r = Math.min(r, 14); // flat like the launcher: no drop shadow
 		rrect(x, y, w, h, r, glass(0xFF0C0B0E));
 		ring(x, y, w, h, r, Theme.LINE);
+		if (w > 2 * r + 2) rect(x + r, y + 1, w - 2 * r, 1, Theme.fade(0xFFFFFFFF, 0.05f)); // a faint lit top edge
 	}
 
 	/** A recessed field or row inside a window: a faint lighter tint and a hairline. hover is 0..1. */
 	public void inset(int x, int y, int w, int h, int r, float hover) {
 		r = Math.min(r, 7);
 		rrect(x, y, w, h, r, Theme.mix(Theme.CARD, Theme.CARD_HOVER, hover));
-		if (hover > 0.05f) ring(x, y, w, h, r, Theme.mix(Theme.LINE, Theme.fade(Theme.accent(), 0.7f), hover));
+		if (hover > 0.05f) {
+			spot(x, y, w, h, hover, Theme.accent());
+			ring(x, y, w, h, r, Theme.mix(Theme.LINE, Theme.fade(Theme.accent(), 0.7f), hover));
+		}
+	}
+
+	// ---------- "light": the design language (spotlight, beam, glow) ----------
+
+	/** A soft elliptical glow; strength is its peak opacity. Drawn as thin vertical slabs that follow a bell curve. */
+	public void softGlow(int cx, int cy, int rx, int ry, int color, float strength) {
+		if (rx < 2 || ry < 2 || strength < 0.01f) return;
+		int rgb = color & 0xFFFFFF;
+		for (int gx = cx - rx; gx < cx + rx; gx += 4) {
+			float dx = (gx + 2f - cx) / rx;
+			float k = (float) Math.exp(-dx * dx * 3.2f);
+			int hh = Math.round(ry * (float) Math.sqrt(Math.max(0f, 1f - dx * dx)));
+			int c = Theme.fade(0xFF000000 | rgb, strength * k);
+			ctx.fillGradient(gx, cy - hh, gx + 4, cy, rgb, c);
+			ctx.fillGradient(gx, cy, gx + 4, cy + hh, c, rgb);
+		}
+	}
+
+	/** A spotlight that follows the cursor inside a rectangle (cards light up where you point). */
+	public void spot(int x, int y, int w, int h, float strength, int color) {
+		if (strength < 0.03f || w < 12 || h < 12) return;
+		int cx = Math.max(x, Math.min(x + w, mx)), cy = Math.max(y, Math.min(y + h, my));
+		int rx = Math.max(36, Math.min(96, w / 2)), ry = Math.max(22, Math.min(64, h));
+		ctx.enableScissor(x + 2, y + 2, x + w - 2, y + h - 2); // the raw scissor stacks, unlike pushClip
+		softGlow(cx, cy, rx, ry, color, 0.15f * strength);
+		ctx.disableScissor();
+	}
+
+	/** A short bright streak that travels along a hairline, over and over (the "ray" motif). Off with UI animations. */
+	public void beam(int x, int y, int w, int color) {
+		if (w < 8 || !RayConfig.get().uiAnimations) return;
+		final int span = 72;
+		float p = (System.currentTimeMillis() % 7000L) / 7000f;
+		int head = x - span + Math.round(p * (w + 2 * span));
+		for (int dx = -span; dx < span; dx += 3) {
+			int x0 = Math.max(x, head + dx), x1 = Math.min(x + w, head + dx + 3);
+			if (x1 <= x0) continue;
+			float k = 1f - Math.abs(dx + 1.5f) / span;
+			rect(x0, y, x1 - x0, 1, Theme.fade(color, 0.7f * k * k));
+		}
 	}
 
 	/** A 1px line that is brightest in the middle and fades toward both ends, in any colour. */
@@ -933,6 +977,7 @@ public final class Ui {
 	/** An iOS-style switch. k is 0..1 (animated). */
 	public void switchControl(int tx, int ty, float k) {
 		rrect(tx, ty, 34, 18, 9, Theme.mix(0xFF2A2630, Theme.accent(), k));
+		ring(tx, ty, 34, 18, 9, Theme.mix(0xFF3A3542, Theme.accent(), k)); // gives the off state a visible edge
 		int kx = tx + 9 + Math.round(k * 16f), ky = ty + 9;
 		circle(kx, ky, 6, Theme.mix(0xFFB8B7B9, 0xFF141217, k));
 	}
@@ -981,6 +1026,7 @@ public final class Ui {
 		int fill = Math.round(shownFill * bw);
 		rrect(bx, by, Math.max(4, fill), 4, 2, Theme.accent());
 		int kr = 5 + Math.round(hv);
+		if (hv > 0.03f) circle(bx + fill, by + 2, kr + 4, Theme.fade(Theme.accent(), 0.22f * hv)); // halo while hovered or dragged
 		circle(bx + fill, by + 2, kr, 0xFFFFFFFF);
 		hit(id, r[0], r[1] + 10, r[2], 14, null, null, m -> {
 			int nv = min + Math.round((m - bx) * (max - min) / (float) bw);
@@ -1146,7 +1192,10 @@ public final class Ui {
 		public void section(String title) {
 			flush();
 			y += 6;
-			ui.tracked(title.toUpperCase(), x + 2, y, Theme.MUTE, 1);
+			String head = title.toUpperCase();
+			ui.tracked(head, x + 2, y, Theme.MUTE, 1);
+			int hw = ui.trackedWidth(head, 1, false);
+			ui.rect(x + hw + 12, y + 3, Math.max(0, w - hw - 12), 1, Theme.fade(Theme.STROKE, 0.8f)); // a hairline runs on from the title
 			y += 15;
 		}
 

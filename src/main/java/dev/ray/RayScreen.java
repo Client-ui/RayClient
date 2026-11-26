@@ -200,6 +200,7 @@ public class RayScreen extends Screen {
 		// ONE window (no boxes inside boxes): a single surface, with a hairline under the header
 		ui.surface(px, py, pw, ph, 12);
 		ui.rect(px + 1, py + HEADER_H, pw - 2, 1, Theme.LINE);
+		ui.beam(px + 1, py + HEADER_H, pw - 2, Theme.accent());
 		drawHeader(px, py, pw);
 		int bodyTop = py + HEADER_H + 8, bodyH = ph - HEADER_H - 8;
 		if (page == 0) {
@@ -264,7 +265,8 @@ public class RayScreen extends Screen {
 		ui.right("v" + RayClient.VERSION, px + pw - 50, py + (HEADER_H - 8) / 2, Theme.MUTE);
 		int cx = px + pw - 38, cy = py + (HEADER_H - 24) / 2;
 		float cv = ui.anim("closebtn", ui.over(cx, cy, 24, 24));
-		ui.closeIcon(cx + 8, cy + 8, Theme.mix(Theme.DIM, 0xFFFFFFFF, cv));
+		if (cv > 0.02f) ui.rrect(cx, cy, 24, 24, 7, Theme.fade(Theme.BAD, 0.20f * cv));
+		ui.closeIcon(cx + 8, cy + 8, Theme.mix(Theme.DIM, Theme.mix(0xFFFFFFFF, Theme.BAD, 0.35f), cv));
 		ui.click("close", cx, cy, 24, 24, this::close);
 	}
 
@@ -307,7 +309,7 @@ public class RayScreen extends Screen {
 		float hv = ui.anim("fc" + label, ui.over(x, y, w, h));
 		float on = ui.anim("fcon" + label, active);
 		ui.text(t, x + 7, y + 4, Theme.mix(Theme.mix(Theme.DIM, 0xFFFFFFFF, hv * 0.8f), 0xFFFFFFFF, on));
-		if (on > 0.02f) ui.rect(x + 7, y + 17, ui.w(t), 2, Theme.fade(0xFFFFFFFF, on));
+		if (on > 0.02f) ui.gradBar(x + 7, y + 17, ui.w(t), 2, Theme.fade(Theme.accent(), on), Theme.fade(Theme.accent2(), on));
 		ui.click("fchip" + label, x, y, w, h, () -> setFilter(label));
 		return w;
 	}
@@ -626,7 +628,16 @@ public class RayScreen extends Screen {
 
 		// a card like the launcher's Browse cards: icon, name, description, and one clear button
 		ui.rrect(x, y, w, h, r, Theme.fade(Theme.CARD, ap));
+		if (ov > 0.02f) { // a module that is on is lit: an accent tint over the card and a wash of light from the top edge
+			ui.rrect(x, y, w, h, r, Theme.fade(accent, 0.09f * ov * ap));
+			ui.ctx.fillGradient(x + r, y + 1, x + w - r, y + 28, Theme.fade(accent, 0.16f * ov * ap), Theme.fade(accent, 0f));
+		}
+		ui.spot(x, y, w, h, hv * ap, accent); // the card lights up where the cursor is
 		ui.ring(x, y, w, h, r, Theme.fade(Theme.mix(Theme.LINE, 0xFF3A3542, hv), ap));
+		if (ov > 0.02f) { // modules that are on carry a tinted border and a lit accent edge, so you can read the page at a glance
+			ui.ring(x, y, w, h, r, Theme.fade(accent, 0.30f * ov * ap));
+			ui.rect(x + r, y, w - 2 * r, 1, Theme.fade(accent, 0.85f * ov * ap));
+		}
 		Long fl = flashAt.get(c.id);
 		if (fl != null) {
 			float ft = (now - fl) / 420f;
@@ -634,11 +645,18 @@ public class RayScreen extends Screen {
 			else {
 				int e = Math.round(Theme.easeOutCubic(ft) * 6f);
 				ui.ring(x - e, y - e, w + 2 * e, h + 2 * e, r + e, Theme.fade(accent, 0.7f * (1f - ft)));
+				// and a band of light sweeps across the card from left to right
+				int band = x + Math.round(Theme.easeOutCubic(ft) * (w + 40)) - 20;
+				for (int dx = -18; dx < 18; dx += 3) {
+					int x0 = Math.max(x + 3, band + dx), x1 = Math.min(x + w - 3, band + dx + 3);
+					if (x1 > x0) ui.rect(x0, y + 2, x1 - x0, h - 4, Theme.fade(accent, 0.24f * (1f - Math.abs(dx) / 18f) * (1f - ft)));
+				}
 			}
 		}
 
 		// header
-		ui.rrect(x + pad, y + pad, 34, 34, 8, Theme.fade(0xFF1C1A21, ap));
+		ui.rrect(x + pad, y + pad, 34, 34, 8, Theme.fade(Theme.mix(0xFF1C1A21, accent, 0.22f * ov), ap));
+		if (ov > 0.02f) ui.ring(x + pad, y + pad, 34, 34, 8, Theme.fade(accent, 0.45f * ov * ap));
 		if (ap > 0.5f) ui.ctx.drawItem(c.icon(), x + pad + 9, y + pad + 9);
 		int tx = x + pad + 34 + 10, tw = w - (tx - x) - pad - 30;
 		ui.headText(ui.fit(c.name, tw), tx, y + pad + 4, Theme.fade(0xFFFFFFFF, ap));
@@ -698,6 +716,7 @@ public class RayScreen extends Screen {
 		int accent = Theme.accent();
 		ui.rrect(x, y, w, h, 6, Theme.fade(Ui.white(0.055f + 0.035f * hv + 0.03f * ov), ap));
 		if (hv > 0.04f) ui.ring(x, y, w, h, 6, Theme.fade(Ui.white(0.16f * hv), ap));
+		if (ov > 0.02f) ui.rect(x, y + 7, 2, h - 14, Theme.fade(accent, 0.9f * ov * ap)); // on: a lit edge on the left
 		int ps = h - 10;
 		ui.plate(x + 5, y + 5, ps, on ? accent : 0xFF8A8A98, 0.25f + 0.75f * ov);
 		if (ap > 0.5f) ui.ctx.drawItem(c.icon(), x + 5 + (ps - 16) / 2, y + 5 + (ps - 16) / 2);

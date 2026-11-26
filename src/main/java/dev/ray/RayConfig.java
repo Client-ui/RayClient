@@ -208,6 +208,18 @@ public class RayConfig {
 	public int lyricsAnim = 0;
 	/** 0 = one colour, 1 = rainbow, 2 = gradient across each line. */
 	public int lyricsColorMode = 0;
+	// Lyrics Sky: the lyrics hang high in the sky, anchored in the world
+	public boolean lyricsSky = false;
+	/** 0 = drift (the sky block slowly turns to follow you when you turn far away), 1 = fixed (stays where it was placed). */
+	public int lyricsSkyFollow = 0;
+	/** Size of the sky lyrics in percent. */
+	public int lyricsSkySize = 100;
+	/** How high in the sky the lyrics hang, in degrees above the horizon. */
+	public int lyricsSkyHeight = 22;
+	/** 0 = only the current line, 1 = previous + current + next, 2 = two before and two after. */
+	public int lyricsSkyRows = 1;
+	public boolean lyricsSkyGlow = true;
+	public boolean lyricsSkySparkles = true;
 	/** Sync correction remembered per song (key = artist and title), set with the nudge keys. */
 	public Map<String, Integer> lyricsSongOffsets = new HashMap<>();
 	/** The first-run welcome has been shown. */
@@ -409,6 +421,10 @@ public class RayConfig {
 		lyricsColorMode = clamp(lyricsColorMode, 0, 2);
 		if (lyricsSongOffsets == null) lyricsSongOffsets = new HashMap<>();
 		skyStrength = clamp(skyStrength, 0, 100);
+		lyricsSkyFollow = clamp(lyricsSkyFollow, 0, 1);
+		lyricsSkySize = clamp(lyricsSkySize, 50, 300);
+		lyricsSkyHeight = clamp(lyricsSkyHeight, 10, 75);
+		lyricsSkyRows = clamp(lyricsSkyRows, 0, 2);
 		lyricsMode = clamp(lyricsMode, 0, 1);
 		lyricsClear = clamp(lyricsClear, 2, 15);
 		lyricsSize = clamp(lyricsSize, 50, 250);

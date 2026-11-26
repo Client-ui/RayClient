@@ -20,6 +20,8 @@ public class HudEditorScreen extends Screen {
 	private int guideX = -1, guideY = -1;
 	private final long openedAt = System.currentTimeMillis();
 	private final Ui ui = new Ui();
+	/** When "Reset" was clicked once: a second click within a few seconds does it (so it cannot be hit by accident). */
+	private long resetArmedAt = 0L;
 
 	public HudEditorScreen() {
 		super(Text.literal("HUD Editor"));
@@ -104,7 +106,7 @@ public class HudEditorScreen extends Screen {
 		float ts = Math.min(1.0f, UiScale.fit(width, height, 520, 200, 100));
 		int tvw = UiScale.view(width, ts), tvh = UiScale.view(height, ts);
 		// the centre cluster (logo and one settings button), in virtual units of the same scale
-		int clW = 176, clH = 84;
+		int clW = 176, clH = 118;
 		int clX = (tvw - clW) / 2, clY = (tvh - clH) / 2;
 		int crx = Math.round(clX * ts), cry = Math.round(clY * ts), crw = Math.round(clW * ts), crh = Math.round(clH * ts);
 		boolean overToolbar = inside(mouseX, mouseY, crx, cry, crw, crh);
@@ -168,6 +170,20 @@ public class HudEditorScreen extends Screen {
 			String lbl = "RAY SETTINGS";
 			ui.trackedHead(lbl, ccx - ui.trackedWidth(lbl, 2, true) / 2, by2 + 10, 0xFFFFFFFF, 2);
 			ui.click("hudmain", bx2, by2, bw, bh2, () -> openMods("ALL", null));
+
+			// two small helpers under it: lay everything out in tidy columns, or put every module back where it started
+			int sy2 = by2 + bh2 + 8, sh2 = 22, sg2 = 6, sw2 = (bw - sg2) / 2;
+			ui.pill(bx2, sy2, sw2, sh2, "Arrange", Theme.accent(), !active.isEmpty(), () -> autoArrange(active));
+			boolean armed = now - resetArmedAt < 2500L;
+			ui.pill(bx2 + sw2 + sg2, sy2, bw - sw2 - sg2, sh2, armed ? "Sure?" : "Reset", Theme.BAD, true, () -> {
+				if (!armed) {
+					resetArmedAt = System.currentTimeMillis();
+					return;
+				}
+				resetArmedAt = 0L;
+				for (HudModule m : Modules.ALL) cfg.positions.remove(m.id);
+				Toasts.push("HUD positions reset");
+			});
 		}
 
 		ui.poll();

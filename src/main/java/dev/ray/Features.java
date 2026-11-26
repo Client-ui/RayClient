@@ -573,7 +573,7 @@ public final class Features {
 			() -> RayConfig.get().skyOn, () -> { RayConfig c = RayConfig.get(); c.skyOn = !c.skyOn; },
 			Features::skyRows));
 
-		out.add(feature("f_lyrics", "Lyric Sync", "Extras", "spotify lyrics music song karaoke words subtitle",
+		out.add(feature("f_lyrics", "Lyric Sync", "Extras", "spotify lyrics music song karaoke words subtitle sky",
 			() -> RayConfig.get().lyricsOn, () -> { RayConfig c = RayConfig.get(); c.lyricsOn = !c.lyricsOn; },
 			Features::lyricsRows));
 
@@ -684,25 +684,60 @@ public final class Features {
 	private static final String[] WORD_ANIMS = {"Pop", "Rise", "Fade"};
 	private static final String[] COLOR_MODES = {"Single Colour", "Rainbow", "Gradient"};
 
+	private static final String[] SKY_FOLLOW = {"Drift", "Fixed"};
+	private static final String[] SKY_ROWS = {"Current Line", "3 Lines", "5 Lines"};
+
 	private static void lyricsRows(SettingsScreen s, Ui ui, Ui.Form f) {
 		RayConfig c = RayConfig.get();
+		net.minecraft.client.font.TextRenderer tr = net.minecraft.client.MinecraftClient.getInstance().textRenderer;
 
-		// live preview of the bar with your current settings
+		// what is playing right now, and whether its lyrics were found
+		f.section("Now Playing");
+		int npTop = f.reserve(58);
+		LyricsHud.drawNowPlaying(ui, f.x(), npTop, f.width(), 58);
+
+		// live previews of whatever is switched on, with your current settings
 		f.section("Preview");
-		int pvH = 84;
-		int pvTop = f.reserve(pvH);
-		ui.rrectGrad(f.x(), pvTop, f.width(), pvH, 10, 0xFF1C1612, 0xFF0B0A09);
-		ui.ring(f.x(), pvTop, f.width(), pvH, 8, Theme.STROKE);
-		LyricsHud.drawPreview(ui.ctx, net.minecraft.client.MinecraftClient.getInstance().textRenderer, ui, f.x() + f.width() / 2, pvTop + 8, f.width());
+		boolean any = false;
+		if (c.lyricsSky) {
+			any = true;
+			int skyH = 112;
+			int skyTop = f.reserve(skyH);
+			LyricsHud.drawSkyPreview(ui.ctx, tr, ui, f.x(), skyTop, f.width(), skyH);
+			ui.ring(f.x(), skyTop, f.width(), skyH, 10, Theme.STROKE);
+		}
+		if (c.lyricsBar) {
+			any = true;
+			int pvH = 84;
+			int pvTop = f.reserve(pvH);
+			ui.rrectGrad(f.x(), pvTop, f.width(), pvH, 10, 0xFF1C1612, 0xFF0B0A09);
+			ui.ring(f.x(), pvTop, f.width(), pvH, 10, Theme.STROKE);
+			LyricsHud.drawPreview(ui.ctx, tr, ui, f.x() + f.width() / 2, pvTop + 8, f.width());
+		}
+		if (!any) f.note("Turn on Top Bar or Sky Lyrics below to see a preview here.");
 
-		f.section("Lyric Sync");
+		f.section("Show Lyrics");
 		ui.toggle(f.half(), "Enabled", c.lyricsOn, () -> c.lyricsOn = !c.lyricsOn);
+		ui.toggle(f.half(), "Sky Lyrics", c.lyricsSky, () -> c.lyricsSky = !c.lyricsSky);
 		ui.toggle(f.half(), "Top Bar", c.lyricsBar, () -> c.lyricsBar = !c.lyricsBar);
 		ui.toggle(f.half(), "Floating Words", c.lyricsWorld, () -> c.lyricsWorld = !c.lyricsWorld);
 		ui.toggle(f.half(), "Hide When Paused", c.lyricsHidePaused, () -> c.lyricsHidePaused = !c.lyricsHidePaused);
 		ui.toggle(f.half(), "Save Lyrics Offline", c.lyricsCache, () -> c.lyricsCache = !c.lyricsCache);
 
-		f.section("Bar");
+		f.section("Lyrics Sky");
+		ui.choice(f.half(), "Follow", SKY_FOLLOW[c.lyricsSkyFollow], () -> c.lyricsSkyFollow = (c.lyricsSkyFollow + 1) % SKY_FOLLOW.length);
+		ui.choice(f.half(), "Lines", SKY_ROWS[c.lyricsSkyRows], () -> c.lyricsSkyRows = (c.lyricsSkyRows + 1) % SKY_ROWS.length);
+		ui.slider(f.half(), "Size", 50, 300, c.lyricsSkySize, "%", v -> c.lyricsSkySize = v);
+		ui.slider(f.half(), "Height", 10, 75, c.lyricsSkyHeight, " deg", v -> c.lyricsSkyHeight = v);
+		ui.toggle(f.half(), "Sky Glow", c.lyricsSkyGlow, () -> c.lyricsSkyGlow = !c.lyricsSkyGlow);
+		ui.toggle(f.half(), "Sparkles", c.lyricsSkySparkles, () -> c.lyricsSkySparkles = !c.lyricsSkySparkles);
+		ui.button(f.full(), "Re-center Sky", () -> {
+			LyricsHud.recenterSky();
+			Toasts.push("Sky lyrics re-centered");
+		});
+		f.note("Sky Lyrics hang high above you, fixed in the world like a poster, with the line being sung lit word by word. Drift turns them to face you when you turn far away; Fixed leaves them where they were placed (Re-center Sky brings them back in front of you). Zooming in makes them bigger. They show in first person.");
+
+		f.section("Top Bar");
 		ui.choice(f.half(), "Style", BAR_STYLES[c.lyricsBarStyle], () -> c.lyricsBarStyle = (c.lyricsBarStyle + 1) % BAR_STYLES.length);
 		ui.choice(f.half(), "Position", BAR_POS[c.lyricsBarPos], () -> c.lyricsBarPos = (c.lyricsBarPos + 1) % BAR_POS.length);
 		ui.slider(f.half(), "Size", 60, 180, c.lyricsBarScale, "%", v -> c.lyricsBarScale = v);
@@ -711,13 +746,16 @@ public final class Features {
 		ui.toggle(f.half(), "Next Line", c.lyricsNext, () -> c.lyricsNext = !c.lyricsNext);
 		ui.toggle(f.half(), "Song Name", c.lyricsShowTitle, () -> c.lyricsShowTitle = !c.lyricsShowTitle);
 
-		f.section("Floating Words");
-		ui.choice(f.full(), "Layout", LYRIC_MODES[c.lyricsMode], () -> c.lyricsMode = (c.lyricsMode + 1) % LYRIC_MODES.length);
+		f.section("Look");
 		ui.choice(f.half(), "Style", WORD_STYLES[c.lyricsWordStyle], () -> c.lyricsWordStyle = (c.lyricsWordStyle + 1) % WORD_STYLES.length);
 		ui.choice(f.half(), "Animation", WORD_ANIMS[c.lyricsAnim], () -> c.lyricsAnim = (c.lyricsAnim + 1) % WORD_ANIMS.length);
 		ui.choice(f.half(), "Colours", COLOR_MODES[c.lyricsColorMode], () -> c.lyricsColorMode = (c.lyricsColorMode + 1) % COLOR_MODES.length);
 		ui.colorChoice(f.half(), "Word Colour", Theme.PALETTE_NAMES[c.lyricsColor], Theme.pick(c.lyricsColor, Theme.accent()),
 			() -> c.lyricsColor = (c.lyricsColor + 1) % Theme.PALETTE_NAMES.length);
+		f.note("These apply to Floating Words and Sky Lyrics.");
+
+		f.section("Floating Words");
+		ui.choice(f.full(), "Layout", LYRIC_MODES[c.lyricsMode], () -> c.lyricsMode = (c.lyricsMode + 1) % LYRIC_MODES.length);
 		ui.slider(f.half(), "Clear After", 2, 15, c.lyricsClear, " s", v -> c.lyricsClear = v);
 		ui.slider(f.half(), "Word Size", 50, 250, c.lyricsSize, "%", v -> c.lyricsSize = v);
 		ui.slider(f.full(), "Distance", 2, 16, c.lyricsDistance, " blocks", v -> c.lyricsDistance = v);
@@ -735,21 +773,9 @@ public final class Features {
 		});
 		ui.button(f.half(), "Song just started", Lyrics::resync);
 
-		f.section("Status");
-		boolean found = Lyrics.spotifyFound && !Lyrics.title.isEmpty();
+		f.section("About");
 		if (!c.lyricsOn) f.note("Turn Enabled on, open the Spotify desktop app and play a song.");
-		else if (!found) f.note("Spotify not detected. Open the Spotify desktop app and press play. " + Lyrics.platformNote);
-		else {
-			String state = switch (Lyrics.status) {
-				case LOADING -> "finding lyrics...";
-				case READY -> (Lyrics.synced ? "synced, " : "not synced (spread evenly), ") + Lyrics.lines.size() + " lines";
-				case MISSING -> "none found for this song";
-				case ERROR -> "service unreachable, retrying";
-				case AD -> "advertisement";
-				default -> "waiting";
-			};
-			f.note("Now playing: " + Lyrics.artist + " - " + Lyrics.title + " (lyrics: " + state + ")");
-		}
+		else if (!(Lyrics.spotifyFound && !Lyrics.title.isEmpty())) f.note("Spotify not detected. Open the Spotify desktop app and press play. " + Lyrics.platformNote);
 		f.note(Lyrics.platformNote.isEmpty() ? "Lyrics come from LRCLIB." : Lyrics.platformNote + ". Lyrics come from LRCLIB.");
 	}
 

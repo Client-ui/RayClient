@@ -72,8 +72,9 @@ public class CrosshairEditorScreen extends Screen {
 	private void smallButton(int x, int y, int w, String label, Runnable action) {
 		boolean hov = ui.over(x, y, w, 20);
 		float hv = ui.anim("sb" + label, hov);
-		ui.rrect(x, y, w, 20, 8, Ui.white(0.045f + 0.05f * hv));
-		ui.ring(x, y, w, 20, 6, Theme.mix(Theme.STROKE, Theme.accent(), hv * 0.6f));
+		ui.rrect(x, y, w, 20, 8, Theme.mix(Theme.CARD, Theme.CARD_HOVER, hv));
+		ui.spot(x, y, w, 20, hv, Theme.accent());
+		ui.ring(x, y, w, 20, 8, Theme.mix(Theme.LINE, Theme.accent(), hv * 0.7f));
 		int tw = ui.w(label);
 		if (tw <= w - 4) {
 			ui.center(label, x + w / 2, y + 6, Theme.TEXT);
@@ -104,16 +105,22 @@ public class CrosshairEditorScreen extends Screen {
 		int px = (viewW - pw) / 2, py = Math.max(0, (viewH - ph) / 2);
 		ui.surface(px, py, pw, ph, 12);
 
-		// header
+		// header: the same back button, breadcrumb and light hairline as the settings pages
 		boolean backHov = ui.over(px + 12, py + 11, 54, 22);
 		float bv = ui.anim("cbback", backHov);
-		ui.rrect(px + 12, py + 11, 54, 22, 5, Theme.mix(Ui.white(0.06f), Ui.white(0.12f), bv));
-		ui.ring(px + 12, py + 11, 54, 22, 5, Ui.white(0.10f + 0.10f * bv));
+		ui.rrect(px + 12, py + 11, 54, 22, 7, Theme.mix(Theme.CARD, Theme.CARD_HOVER, bv));
+		ui.ring(px + 12, py + 11, 54, 22, 7, Theme.mix(Theme.LINE, 0xFF3A3542, bv));
 		ui.backIcon(px + 20 - Math.round(bv * 2f), py + 18, Theme.mix(Theme.DIM, 0xFFFFFFFF, bv));
 		ui.text("Back", px + 31, py + 18, Theme.mix(Theme.DIM, 0xFFFFFFFF, bv));
 		ui.click("back", px + 12, py + 11, 54, 22, this::close);
-		ui.headText("Crosshair Editor", px + 78, py + 17, 0xFFFFFFFF);
-		ui.rect(px + 12, py + 40, pw - 24, 1, Ui.white(0.09f));
+		int crumbX = px + 80;
+		ui.tracked("RAY CLIENT", crumbX, py + 18, Theme.MUTE, 1);
+		int hx = crumbX + ui.trackedWidth("RAY CLIENT", 1, false) + 9;
+		ui.chevron(hx, py + 17, Theme.MUTE);
+		ui.headText("Crosshair Editor", hx + 14, py + 17, 0xFFFFFFFF);
+		ui.gradBar(hx + 14, py + 30, Math.min(40, ui.headWidth("Crosshair Editor")), 2, accent, Theme.accent2());
+		ui.rect(px + 1, py + 40, pw - 2, 1, Theme.LINE);
+		ui.beam(px + 1, py + 40, pw - 2, accent);
 
 		// tabs
 		int tx = px + 16;

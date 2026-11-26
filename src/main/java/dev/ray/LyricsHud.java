@@ -7,8 +7,10 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Lyric Sync display.
@@ -18,6 +20,9 @@ import java.util.List;
  *     bottom of the screen, at any size.
  *  2. Floating words: every word pops into the world as it is sung, where your crosshair points, and stays there.
  *     Words pile up and the whole set fades after a few seconds so a fresh one can start.
+ *  3. Lyrics Sky: the lines hang high in the sky like a poster, anchored in the world (not to the screen), with the
+ *     line being sung lit word by word, the lines around it fading away, a soft glow and a few sparkles. It is drawn
+ *     through {@link Projection} like the floating words, so it works on every game version.
  */
 public final class LyricsHud {
 	private static final Ui UI = new Ui();
@@ -128,6 +133,7 @@ public final class LyricsHud {
 		if (!cfg.lyricsOn) {
 			if (!WORDS.isEmpty()) clearWorld();
 			barAlpha = 0f;
+			skyAlpha = 0f;
 			return;
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
@@ -144,6 +150,8 @@ public final class LyricsHud {
 
 		UI.begin(ctx, mc.textRenderer, -1, -1);
 		if (cfg.lyricsWorld) drawWords(ctx, mc, tc, cfg);
+		if (cfg.lyricsSky) drawSky(ctx, mc, tc, cfg, dt, lines, idx);
+		else skyAlpha = 0f;
 		if (cfg.lyricsBar) drawRealBar(ctx, mc, cfg, dt);
 	}
 
@@ -472,7 +480,7 @@ public final class LyricsHud {
 	public static int drawPreview(DrawContext ctx, TextRenderer tr, Ui ui, int cx, int top, int availW) {
 		RayConfig cfg = RayConfig.get();
 		long now = System.currentTimeMillis();
-		String[] sample = {"Now if you know you're with somebody", "Take it slow, we're going nowhere fast"};
+		String[] sample = {"Your lyrics show up right here", "Line by line, right on time"};
 		int which = (int) ((now / 4200L) % sample.length);
 		long local = now % 4200L;
 		Bar b = new Bar();
@@ -491,6 +499,383 @@ public final class LyricsHud {
 		float sc = Math.min(cfg.lyricsBarScale / 100f, 1.4f);
 		UI.begin(ctx, tr, -1, -1);
 		return Math.round(drawBar(ctx, tr, cfg, b, cx, top, sc, availW, PREVIEW_W, false) * sc);
+	}
+
+	// ---------- Lyrics Sky ----------
+
+	private static float skyAlpha = 0f;
+	private static double skyYaw = 0.0;
+	private static boolean skyPlaced = false, skyRecenter = false;
+	private static long skyPausedSince = 0L;
+	private static final float[] SK_A = new float[2], SK_B = new float[2];
+	private static final Map<Integer, Layout> SKY_L = new HashMap<>();
+	private static List<Lrc.Line> skyFor = null;
+	private static Layout skyMsgL = null;
+	private static String skyMsgS = "";
+	private static Layout[] previewL = null;
+
+	/** Rows of the sky block, from two lines before the current one to two after it: height, size and brightness of each. */
+	private static final float[] SK_Y = {-34f, -19f, 0f, 19f, 34f};
+	private static final float[] SK_S = {0.62f, 0.78f, 1f, 0.78f, 0.62f};
+	private static final float[] SK_O = {0.28f, 0.50f, 1f, 0.55f, 0.30f};
+
+	private static final String[] PREVIEW_LINES = {
+		"Your lyrics light up the sky", "Line by line, in time with the song", "Words drift high above you",
+		"Right where you look up", "Hanging in the night", "Anchored to the world"
+	};
+
+	/** Puts the sky lyrics in front of you again (used by the "Re-center Sky" button). */
+	public static void recenterSky() {
+		skyRecenter = true;
+	}
+
+	private static double wrapPi(double a) {
+		a = (a + Math.PI) % (2.0 * Math.PI);
+		if (a < 0) a += 2.0 * Math.PI;
+		return a - Math.PI;
+	}
+
+	private static Layout skyLayout(TextRenderer tr, List<Lrc.Line> lines, int j) {
+		if (lines != skyFor) {
+			SKY_L.clear();
+			skyFor = lines;
+		}
+		if (j < 0 || j >= lines.size()) return null;
+		Layout l = SKY_L.get(j);
+		if (l == null) {
+			if (SKY_L.size() > 80) SKY_L.clear();
+			l = new Layout(tr, lines.get(j).text());
+			SKY_L.put(j, l);
+		}
+		return l;
+	}
+
+	private static Layout skyMessage(TextRenderer tr, String msg) {
+		if (skyMsgL == null || !msg.equals(skyMsgS)) {
+			skyMsgS = msg;
+			skyMsgL = new Layout(tr, msg);
+		}
+		return skyMsgL;
+	}
+
+	/** Colour of word i of n in the sky (the same colour modes as the floating words). */
+	private static int skyColor(RayConfig cfg, int i, int n, long now) {
+		int accent = Theme.accent();
+		switch (cfg.lyricsColorMode) {
+			case 1: {
+				float hue = ((i * 0.085f) + (now % 6000L) / 6000f) % 1f;
+				return 0xFF000000 | (java.awt.Color.HSBtoRGB(hue, 0.50f, 1f) & 0xFFFFFF);
+			}
+			case 2: {
+				int a = Theme.pick(cfg.lyricsColor, accent);
+				int b = Theme.pick((cfg.lyricsColor + 7) % Theme.PALETTE_NAMES.length, accent);
+				return Theme.mix(a, b, n > 1 ? i / (float) (n - 1) : 0f);
+			}
+			default:
+				return Theme.pick(cfg.lyricsColor, accent);
+		}
+	}
+
+	private static void drawSky(DrawContext ctx, MinecraftClient mc, Tick tc, RayConfig cfg, float dt, List<Lrc.Line> lines, int idx) {
+		long now = System.currentTimeMillis();
+		Lyrics.Status st = Lyrics.status;
+		boolean have = Lyrics.spotifyFound && !Lyrics.title.isEmpty() && st != Lyrics.Status.IDLE;
+		if (st == Lyrics.Status.MISSING && now - Lyrics.trackSince > 6000L) have = false;
+		if (Lyrics.playing) skyPausedSince = 0L;
+		else if (skyPausedSince == 0L) skyPausedSince = now;
+		if (cfg.lyricsHidePaused && skyPausedSince != 0L && now - skyPausedSince > 6000L) have = false;
+		float target = !have ? 0f : (Lyrics.playing ? 1f : 0.55f);
+		skyAlpha += (target - skyAlpha) * (1f - (float) Math.exp(-dt * 6f));
+		if (skyAlpha < 0.01f || mc.currentScreen != null) return;
+		Projection proj = Projection.create(mc, ctx, tc);
+		if (proj == null) return;
+
+		float tp = tc.progress();
+		boolean free = FreeLook.active && FreeLook.hooked;
+
+		// where the block hangs: a fixed direction in the world, high above the horizon
+		double bodyYaw = Math.toRadians(mc.player.getYaw(tp));
+		if (!skyPlaced || skyRecenter) {
+			skyYaw = bodyYaw;
+			skyPlaced = true;
+			skyRecenter = false;
+		} else if (cfg.lyricsSkyFollow == 0) { // drift: stay put while you look around, turn with you when you turn far
+			double diff = wrapPi(bodyYaw - skyYaw);
+			double dead = Math.toRadians(28.0);
+			if (Math.abs(diff) > dead) skyYaw += (diff - Math.copySign(dead, diff)) * (1.0 - Math.exp(-dt * 2.2));
+		}
+		Vec3d cam = mc.player.getCameraPosVec(tp);
+		double elev = Math.toRadians(cfg.lyricsSkyHeight);
+		final double dist = 64.0;
+		double wx = cam.x - Math.sin(skyYaw) * Math.cos(elev) * dist;
+		double wy = cam.y + Math.sin(elev) * dist;
+		double wz = cam.z + Math.cos(skyYaw) * Math.cos(elev) * dist;
+
+		// how big one font pixel looks from here (so zooming in makes the lyrics bigger, like a real object would)
+		double camYaw = Math.toRadians(free ? FreeLook.yaw : mc.player.getYaw(tp));
+		double crx = -Math.cos(camYaw), crz = -Math.sin(camYaw);
+		if (!proj.project(wx, wy, wz, SK_A) || !proj.project(wx + crx * 4.0, wy, wz + crz * 4.0, SK_B)) return;
+		float pxPerBlock = Math.abs(SK_B[0] - SK_A[0]) / 4f;
+		float s = (float) (pxPerBlock * 0.42 * cfg.lyricsSkySize / 100.0);
+		if (s < 0.25f) return;
+		s = Math.min(s, 9f);
+		int sw = ctx.getScaledWindowWidth(), sh = ctx.getScaledWindowHeight();
+		float cx = SK_A[0], cy = SK_A[1];
+		if (cy < -120 || cy > sh + 120 || cx < -sw * 0.6f || cx > sw * 1.6f) return;
+
+		TextRenderer tr = mc.textRenderer;
+		Layout[] rows = new Layout[5];
+		int span = cfg.lyricsSkyRows;
+		boolean dots = false;
+		float sung = -1f;
+		if (st == Lyrics.Status.READY && !lines.isEmpty()) {
+			for (int r = 0; r < 5; r++) rows[r] = skyLayout(tr, lines, idx + r - 2);
+			if (idx < 0 || rows[2] == null || rows[2].words.length == 0) dots = true;
+			else sung = lineFrac;
+		} else {
+			String msg = switch (st) {
+				case LOADING -> "Finding lyrics...";
+				case MISSING -> "No lyrics for this song";
+				case ERROR -> "Lyrics unavailable - retrying";
+				case AD -> "Advertisement";
+				default -> "";
+			};
+			if (!msg.isEmpty()) rows[2] = skyMessage(tr, msg);
+			span = 0;
+		}
+		String meta = cfg.lyricsShowTitle && !Lyrics.title.isEmpty() ? (Lyrics.artist.isEmpty() ? Lyrics.title : Lyrics.artist + " - " + Lyrics.title) : null;
+		float prog = cfg.lyricsProgress && Lyrics.durationMs > 0 ? Math.max(0f, Math.min(1f, Lyrics.rawPositionMs() / (float) Lyrics.durationMs)) : -1f;
+		float e = cfg.uiAnimations ? Theme.easeOutCubic(Theme.clamp01((now - lineWall) / 420f)) : 1f;
+		skyBlock(ctx, tr, cfg, rows, span, dots, s, cx, cy, skyAlpha, sung, e, now, meta, prog, sw, 0f);
+	}
+
+	/**
+	 * Draws the whole block of lyrics, centred on (cx, cy), at s screen pixels per font pixel. rows[2] is the current
+	 * line, rows[0..1] come before it and rows[3..4] after it; sung is how far through the current line the singer is
+	 * (-1 = not singing, show it plain). maxGlowH caps the glow's height (0 = no cap).
+	 */
+	private static void skyBlock(DrawContext ctx, TextRenderer tr, RayConfig cfg, Layout[] rows, int span, boolean dots, float s, float cx, float cy,
+								 float alpha, float sung, float e, long now, String meta, float prog, int screenW, float maxGlowH) {
+		int accent = Theme.accent();
+		Layout cur = rows[2];
+		float curW = cur == null || cur.lineW <= 1 ? 120f : cur.lineW;
+		boolean anim = cfg.uiAnimations;
+
+		// a soft glow behind the lyrics: they look lit, not pasted on
+		if (cfg.lyricsSkyGlow) {
+			int rx = Math.round(Math.min(Math.min(260f, screenW * 0.46f), Math.max(90f, curW * s * 0.62f)));
+			float ryF = 30f * s * (1f + span * 0.5f);
+			if (maxGlowH > 0f) ryF = Math.min(ryF, maxGlowH);
+			UI.softGlow(Math.round(cx), Math.round(cy), rx, Math.max(14, Math.round(Math.min(ryF, 120f))), Theme.mix(accent, 0xFFFFFFFF, 0.15f), 0.22f * alpha);
+		}
+
+		// sparkles: a few specks that twinkle around the text
+		if (cfg.lyricsSkySparkles) {
+			float rxs = Math.min(screenW * 0.42f, Math.max(70f, curW * s * 0.55f)), rys = Math.min(maxGlowH > 0f ? maxGlowH : 90f, 26f * s * (1f + span * 0.5f));
+			for (int i = 0; i < 18; i++) {
+				int h = (int) (((i + 1) * 2654435761L >>> 8) & 0xFFFFF);
+				float ang = (h % 628) / 100f, rr = 0.35f + (h / 11 % 100) / 100f * 0.75f;
+				int px = Math.round(cx + (float) Math.cos(ang) * rxs * rr), py = Math.round(cy + (float) Math.sin(ang) * rys * rr);
+				float tw = anim ? 0.5f + 0.5f * (float) Math.sin(now / 430.0 + i * 1.9) : 0.7f;
+				float a = alpha * 0.8f * tw * tw;
+				if (a < 0.03f) continue;
+				int col = Theme.mix(accent, 0xFFFFFFFF, 0.55f);
+				int z = i % 5 == 0 ? 2 : 1;
+				ctx.fill(px - z, py, px + z + 1, py + 1, Theme.fade(col, a * 0.6f));
+				ctx.fill(px, py - z, px + 1, py + z + 1, Theme.fade(col, a * 0.6f));
+				ctx.fill(px, py, px + 1, py + 1, Theme.fade(0xFFFFFFFF, a));
+			}
+		}
+
+		float slide = cfg.lyricsAnim == 2 ? 0f : (1f - e) * 16f;
+		float bump = cfg.lyricsAnim == 0 ? 0.90f + 0.10f * Theme.easeOutBack(e) : 1f;
+		float bob = anim ? (float) Math.sin(now / 1300.0) * 1.6f : 0f;
+
+		Gfx.push(ctx);
+		Gfx.translate(ctx, cx, cy);
+		Gfx.scale(ctx, s, s);
+		Gfx.translate(ctx, 0f, bob);
+
+		if (dots) { // an instrumental gap, or before the first line: three pulsing dots
+			for (int i = 0; i < 3; i++) {
+				float pulse = 0.5f + 0.5f * (float) Math.sin(now / 260.0 - i * 0.9);
+				ctx.fill(-14 + i * 11, -2, -10 + i * 11, 2, Theme.fade(accent, (0.35f + 0.65f * pulse) * alpha));
+			}
+		}
+		for (int r = 0; r < 5; r++) {
+			int off = r - 2;
+			if (Math.abs(off) > span) continue;
+			Layout l = rows[r];
+			if (l == null || l.words.length == 0) continue;
+			float rs = SK_S[r] * (off == 0 ? bump : 1f);
+			float fit = Math.min(1f, screenW * 0.92f / Math.max(1f, l.lineW * s * rs)); // a very long line shrinks to fit the screen
+			float ra = SK_O[r] * alpha * (off == 0 ? 0.45f + 0.55f * e : 1f);
+			skyRow(ctx, tr, cfg, l, SK_Y[r] + slide, rs * fit, ra, off == 0 ? sung : -1f, now);
+		}
+
+		if (meta != null && !meta.isEmpty()) { // artist and song above the block, small
+			float ms = 0.6f;
+			String m = fitSmooth(tr, meta, Math.round(screenW * 0.7f / s / ms));
+			int mw = Math.round(ClientFont.widthSmooth(tr, m) * ms);
+			drawScaled(ctx, tr, m, -mw / 2, Math.round(SK_Y[2 - span] - 19f + slide * 0.5f), ms, Theme.fade(Theme.mix(0xFFFFFFFF, accent, 0.35f), 0.55f * alpha));
+		}
+		if (prog >= 0f) { // a hairline of progress under it
+			int py = Math.round(SK_Y[2 + span] + 16f);
+			ctx.fill(-36, py, 36, py + 1, Theme.fade(0xFFFFFFFF, 0.16f * alpha));
+			ctx.fill(-36, py, -36 + Math.max(1, Math.round(72f * prog)), py + 1, Theme.fade(accent, 0.9f * alpha));
+		}
+		Gfx.pop(ctx);
+	}
+
+	/** One line of the sky block, centred at y, in font pixels. The part already sung is lit, word by word. */
+	private static void skyRow(DrawContext ctx, TextRenderer tr, RayConfig cfg, Layout l, float y, float rs, float alpha, float sung, long now) {
+		if (alpha < 0.02f) return;
+		int n = l.words.length;
+		int k = -1;
+		float inWord = 0f;
+		if (sung >= 0f) {
+			k = 0;
+			for (int i = 0; i < l.starts.length; i++) if (l.starts[i] <= sung) k = i;
+			float next = k + 1 < l.starts.length ? l.starts[k + 1] : 1f;
+			inWord = Math.max(0f, Math.min(1f, (sung - l.starts[k]) / Math.max(0.001f, next - l.starts[k])));
+			if (sung >= 1f) {
+				k = n;
+				inWord = 0f;
+			}
+		}
+		Gfx.push(ctx);
+		Gfx.translate(ctx, 0f, y);
+		Gfx.scale(ctx, rs, rs);
+		for (int i = 0; i < n; i++) {
+			int base = skyColor(cfg, i, n, now);
+			float lit = k < 0 ? 0f : i < k ? 1f : i == k ? inWord : 0f;
+			float flash = i == k ? Math.max(0f, 1f - inWord * 2f) : 0f; // the word being sung starts white and settles into its colour
+			int litCol = Theme.mix(Theme.mix(base, 0xFFFFFFFF, 0.18f), 0xFFFFFFFF, flash * 0.7f);
+			int col = Theme.fade(Theme.mix(0xFFEDEFF5, litCol, lit), alpha * (0.66f + 0.34f * lit));
+			int x0 = l.prefix[i] - l.lineW / 2, y0 = -4;
+			String w = l.words[i];
+			switch (cfg.lyricsWordStyle) {
+				case 1 -> { // outline
+					int o = Theme.fade(0xFF000000, 0.85f * alpha);
+					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 - 1, o, false);
+					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 - 1, o, false);
+					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 + 1, o, false);
+					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, o, false);
+				}
+				case 2 -> ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.55f * alpha), false); // clean
+				default -> { // glow
+					int glow = Theme.fade(litCol, 0.22f * alpha * (0.4f + 0.6f * lit));
+					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 - 1, glow, false);
+					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, glow, false);
+					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.5f * alpha), false);
+				}
+			}
+			ClientFont.drawSmooth(ctx, tr, w, x0, y0, col, false);
+		}
+		Gfx.pop(ctx);
+	}
+
+	/** The settings preview of the sky: a night scene with the sample lines hanging in it, singing along on a loop. */
+	public static void drawSkyPreview(DrawContext ctx, TextRenderer tr, Ui ui, int x, int y, int w, int h) {
+		RayConfig cfg = RayConfig.get();
+		long now = System.currentTimeMillis();
+		int accent = Theme.accent();
+		ui.rrectGrad(x, y, w, h, 10, 0xFF070A1E, Theme.mix(0xFF150E2A, accent, 0.40f));
+		for (int i = 0; i < 36; i++) { // stars
+			int hs = (int) (((i + 1) * 2654435761L >>> 8) & 0xFFFFF);
+			int sx = x + 8 + hs % Math.max(1, w - 16), sy = y + 6 + (hs / 7) % Math.max(1, h - 30);
+			float tw = cfg.uiAnimations ? 0.5f + 0.5f * (float) Math.sin(now / 620.0 + i * 1.7) : 0.8f;
+			ctx.fill(sx, sy, sx + 1, sy + 1, Theme.fade(0xFFFFFFFF, 0.14f + 0.5f * tw));
+		}
+		for (int c = 0; c < (w - 20) / 14; c++) { // the ground: stepped dark blocks, so it reads as looking up from the world
+			int hs = (int) (((c + 3) * 2654435761L >>> 9) & 0xFFFF);
+			int gh = 5 + hs % 3 * 4;
+			ctx.fill(x + 10 + c * 14, y + h - gh, x + 10 + c * 14 + 14, y + h - 1, 0xFF05060C);
+		}
+		if (previewL == null) {
+			previewL = new Layout[PREVIEW_LINES.length];
+			for (int i = 0; i < PREVIEW_LINES.length; i++) previewL[i] = new Layout(tr, PREVIEW_LINES[i]);
+		}
+		final long per = 4200L;
+		int which = (int) ((now / per) % PREVIEW_LINES.length);
+		long local = now % per;
+		Layout[] rows = new Layout[5];
+		for (int r = 0; r < 5; r++) rows[r] = previewL[Math.floorMod(which + r - 2, PREVIEW_LINES.length)];
+		float s = Math.min(1.35f, 0.75f + 0.4f * cfg.lyricsSkySize / 100f);
+		float e = Theme.easeOutCubic(Math.min(1f, local / 420f));
+		float frac = Math.min(1f, local / 3600f);
+		UI.begin(ctx, tr, -1, -1);
+		skyBlock(ctx, tr, cfg, rows, cfg.lyricsSkyRows, false, s, x + w / 2f, y + h * 0.44f, 1f, frac, e, now, "Artist - Song Name",
+			cfg.lyricsProgress ? ((now % 60000L) / 60000f) : -1f, w, h * 0.40f);
+	}
+
+	/** A card for the top of the settings page: what is playing, whether its lyrics were found, and how far along it is. */
+	public static void drawNowPlaying(Ui ui, int x, int y, int w, int h) {
+		RayConfig cfg = RayConfig.get();
+		int accent = Theme.accent();
+		boolean found = Lyrics.spotifyFound && !Lyrics.title.isEmpty();
+		boolean live = found && Lyrics.playing;
+		ui.rrect(x, y, w, h, 9, Theme.CARD);
+		ui.ring(x, y, w, h, 9, Theme.LINE);
+		if (live) ui.rect(x + 9, y, w - 18, 1, Theme.fade(accent, 0.55f));
+
+		int tx = x + 10, ty = y + 10;
+		ui.rrect(tx, ty, 38, 38, 9, Theme.mix(0xFF1C1A21, accent, live ? 0.30f : 0.10f));
+		ui.ring(tx, ty, 38, 38, 9, Theme.fade(accent, found ? 0.5f : 0.2f));
+		ui.pix(NOTE, tx + 11, ty + 10, 2, found ? 0xFFFFFFFF : Theme.MUTE);
+
+		// the chip with the state of the lyrics
+		String chip;
+		int cc;
+		if (!cfg.lyricsOn) {
+			chip = "OFF";
+			cc = Theme.MUTE;
+		} else if (!found) {
+			chip = "WAITING";
+			cc = Theme.DIM;
+		} else if (Lyrics.status == Lyrics.Status.READY) {
+			chip = Lyrics.synced ? "SYNCED" : "NOT SYNCED";
+			cc = Lyrics.synced ? Theme.GOOD : 0xFFF2B84B;
+		} else if (Lyrics.status == Lyrics.Status.LOADING) {
+			chip = "FINDING LYRICS";
+			cc = Theme.DIM;
+		} else if (Lyrics.status == Lyrics.Status.AD) {
+			chip = "AD";
+			cc = Theme.DIM;
+		} else if (Lyrics.status == Lyrics.Status.MISSING) {
+			chip = "NO LYRICS";
+			cc = Theme.BAD;
+		} else {
+			chip = "OFFLINE";
+			cc = Theme.BAD;
+		}
+		int chW = ui.trackedWidth(chip, 1, false) + 16, chX = x + w - 10 - chW;
+		ui.rrect(chX, y + 10, chW, 16, 8, Theme.fade(cc, 0.14f));
+		ui.ring(chX, y + 10, chW, 16, 8, Theme.fade(cc, 0.55f));
+		ui.tracked(chip, chX + 8, y + 14, cc, 1);
+		if (live) { // equaliser next to the chip
+			long now = System.currentTimeMillis();
+			for (int i = 0; i < 4; i++) {
+				int bh = 3 + Math.round(8f * Math.abs((float) Math.sin(now / 210.0 + i * 1.9)));
+				ui.rrect(chX - 22 + i * 4, y + 24 - bh, 2, bh, 1, Theme.fade(Theme.mix(accent, 0xFFFFFFFF, 0.2f), 0.9f));
+			}
+		}
+
+		int cx = tx + 38 + 12;
+		int room = chX - cx - (live ? 30 : 10);
+		String title = found ? Lyrics.title : "Nothing playing";
+		String sub = found ? (Lyrics.artist.isEmpty() ? "Spotify" : Lyrics.artist)
+			: (cfg.lyricsOn ? "Open the Spotify desktop app and press play" : "Turn Enabled on, then play a song in Spotify");
+		ui.headText(ui.fit(title, room), cx, y + 12, 0xFFFFFFFF);
+		ui.text(ui.fit(sub, w - (cx - x) - 12), cx, y + 26, Theme.DIM);
+
+		if (found && Lyrics.durationMs > 0) {
+			String time = clock(Lyrics.rawPositionMs()) + " / " + clock(Lyrics.durationMs);
+			int tw = ui.w(time);
+			float p = Math.max(0f, Math.min(1f, Lyrics.rawPositionMs() / (float) Lyrics.durationMs));
+			ui.progress(cx, y + h - 17, w - (cx - x) - 10 - tw - 10, 4, p, accent);
+			ui.right(time, x + w - 10, y + h - 20, Theme.MUTE);
+		}
 	}
 
 	private static String clock(long ms) {

@@ -105,20 +105,25 @@ public abstract class SettingsScreen extends Screen {
 		int px = (viewW - pw) / 2, py = (viewH - ph) / 2 + Math.round((1f - open) * 16f);
 		ui.surface(px, py, pw, ph, 12);
 
-		// header: back + title (+ reset)
+		// header: back button, then a breadcrumb (RAY CLIENT > page), with the same hairline as the main menu
 		boolean backHov = ui.over(px + 12, py + 11, 54, 22);
 		float bv = ui.anim("backbtn", backHov);
-		ui.rrect(px + 12, py + 11, 54, 22, 5, Theme.mix(Ui.white(0.06f), Ui.white(0.12f), bv));
-		ui.ring(px + 12, py + 11, 54, 22, 5, Ui.white(0.10f + 0.10f * bv));
+		ui.rrect(px + 12, py + 11, 54, 22, 7, Theme.mix(Theme.CARD, Theme.CARD_HOVER, bv));
+		ui.ring(px + 12, py + 11, 54, 22, 7, Theme.mix(Theme.LINE, 0xFF3A3542, bv));
 		ui.backIcon(px + 20 - Math.round(bv * 2f), py + 18, Theme.mix(Theme.DIM, 0xFFFFFFFF, bv));
 		ui.text("Back", px + 31, py + 18, Theme.mix(Theme.DIM, 0xFFFFFFFF, bv));
 		ui.click("back", px + 12, py + 11, 54, 22, this::close);
-		ui.headText(heading, px + 78, py + 17, 0xFFFFFFFF);
-		ui.gradBar(px + 78, py + 30, Math.min(40, ui.headWidth(heading)), 2, accent, Theme.accent2());
+		int crumbX = px + 80;
+		ui.tracked("RAY CLIENT", crumbX, py + 18, Theme.MUTE, 1);
+		int hx = crumbX + ui.trackedWidth("RAY CLIENT", 1, false) + 9;
+		ui.chevron(hx, py + 17, Theme.MUTE);
+		ui.headText(heading, hx + 14, py + 17, 0xFFFFFFFF);
+		ui.gradBar(hx + 14, py + 30, Math.min(40, ui.headWidth(heading)), 2, accent, Theme.accent2());
 		if (hasReset()) {
 			ui.labelButton(px + pw - 86, py + 11, 74, 22, "Reset", Theme.BAD, this::onReset);
 		}
-		ui.rect(px + 12, py + 40, pw - 24, 1, Ui.white(0.09f));
+		ui.rect(px + 1, py + 40, pw - 2, 1, Theme.LINE);
+		ui.beam(px + 1, py + 40, pw - 2, accent);
 
 		// scrolling body
 		int vx = px + 16, vy = py + 48, vw = pw - 40, vh = ph - 48 - 26;
@@ -130,6 +135,11 @@ public abstract class SettingsScreen extends Screen {
 		scrollMax = Math.max(0, contentH - vh);
 		scrollTarget = Math.max(0, Math.min(scrollMax, scrollTarget));
 		scroll = Math.max(0, Math.min(scrollMax, scroll));
+		if (scrollMax > 0) { // soft fades where rows are cut off
+			int edge = 0xFF0B0B10;
+			if (scroll > 2) ui.ctx.fillGradient(vx - 3, vy, vx + vw + 3, vy + 12, Theme.fade(edge, 0.60f), Theme.fade(edge, 0f));
+			if (scroll < scrollMax - 2) ui.ctx.fillGradient(vx - 3, vy + vh - 12, vx + vw + 3, vy + vh, Theme.fade(edge, 0f), Theme.fade(edge, 0.60f));
+		}
 		ui.scrollbar(px + pw - 16, vy, vh, vh, contentH, scroll);
 		viewTop = vy;
 		viewBottom = vy + vh;

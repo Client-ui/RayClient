@@ -1,0 +1,17 @@
+-proc:none
+-Xmaxerrs
+100000
+-d
+/tmp/chk
+-sourcepath
+src/main/java:src/compat/gfx_joml/java
+src/main/java/dev/ray/RayTitleScreen.java
+src/main/java/dev/ray/PauseButton.java
+src/main/java/dev/ray/MenuButtons.java
+src/main/java/dev/ray/LyricsHud.java
+src/main/java/dev/ray/Features.java
+src/main/java/dev/ray/HudEditorScreen.java
+src/main/java/dev/ray/SettingsScreen.java
+src/main/java/dev/ray/CrosshairEditorScreen.java
+src/main/java/dev/ray/RayScreen.java
+src/main/java/dev/ray/Ui.java
