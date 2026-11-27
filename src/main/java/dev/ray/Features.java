@@ -686,6 +686,7 @@ public final class Features {
 
 	private static final String[] SKY_FOLLOW = {"Drift", "Fixed"};
 	private static final String[] SKY_ROWS = {"Current Line", "3 Lines", "5 Lines"};
+	private static final String[] SKY_STYLES = {"Scatter", "Poster"};
 
 	private static void lyricsRows(SettingsScreen s, Ui ui, Ui.Form f) {
 		RayConfig c = RayConfig.get();
@@ -725,8 +726,9 @@ public final class Features {
 		ui.toggle(f.half(), "Save Lyrics Offline", c.lyricsCache, () -> c.lyricsCache = !c.lyricsCache);
 
 		f.section("Lyrics Sky");
+		ui.choice(f.half(), "Style", SKY_STYLES[c.lyricsSkyStyle], () -> c.lyricsSkyStyle = (c.lyricsSkyStyle + 1) % SKY_STYLES.length);
 		ui.choice(f.half(), "Follow", SKY_FOLLOW[c.lyricsSkyFollow], () -> c.lyricsSkyFollow = (c.lyricsSkyFollow + 1) % SKY_FOLLOW.length);
-		ui.choice(f.half(), "Lines", SKY_ROWS[c.lyricsSkyRows], () -> c.lyricsSkyRows = (c.lyricsSkyRows + 1) % SKY_ROWS.length);
+		if (c.lyricsSkyStyle == 1) ui.choice(f.half(), "Lines", SKY_ROWS[c.lyricsSkyRows], () -> c.lyricsSkyRows = (c.lyricsSkyRows + 1) % SKY_ROWS.length);
 		ui.slider(f.half(), "Size", 50, 300, c.lyricsSkySize, "%", v -> c.lyricsSkySize = v);
 		ui.slider(f.half(), "Height", 10, 75, c.lyricsSkyHeight, " deg", v -> c.lyricsSkyHeight = v);
 		ui.toggle(f.half(), "Sky Glow", c.lyricsSkyGlow, () -> c.lyricsSkyGlow = !c.lyricsSkyGlow);
@@ -735,7 +737,7 @@ public final class Features {
 			LyricsHud.recenterSky();
 			Toasts.push("Sky lyrics re-centered");
 		});
-		f.note("Sky Lyrics hang high above you, fixed in the world like a poster, with the line being sung lit word by word. Drift turns them to face you when you turn far away; Fixed leaves them where they were placed (Re-center Sky brings them back in front of you). Zooming in makes them bigger. They show in first person.");
+		f.note("Sky Lyrics is off until you switch it on. Scatter sends every word to its own spot in the sky the moment it is sung, then lets it fade (Clear After sets how long it stays). Poster keeps a fixed block of lines up there instead. Drift turns the sky to face you when you turn far away; Fixed leaves it where it was placed (Re-center Sky brings it back in front of you). Zooming in makes the words bigger. They show in first person.");
 
 		f.section("Top Bar");
 		ui.choice(f.half(), "Style", BAR_STYLES[c.lyricsBarStyle], () -> c.lyricsBarStyle = (c.lyricsBarStyle + 1) % BAR_STYLES.length);

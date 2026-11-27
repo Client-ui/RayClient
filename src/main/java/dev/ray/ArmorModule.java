@@ -59,7 +59,9 @@ public class ArmorModule extends HudModule {
 			StackCompat.overlay(ctx, tr, st, x + 1, yy + 1);
 			if (showDur && st.isDamageable()) {
 				String d = String.valueOf(st.getMaxDamage() - st.getDamage());
-				drawText(ctx, tr, d, x + 22, yy + 5, textColor());
+				float left = (st.getMaxDamage() - st.getDamage()) / (float) Math.max(1, st.getMaxDamage());
+				int dc = left > 0.5f ? textColor() : Theme.fade(left > 0.2f ? 0xFFF2B84B : 0xFFFF5D6C, Theme.clamp01((textColor() >>> 24) / 255f));
+				drawText(ctx, tr, d, x + 22, yy + 5, dc);
 			}
 			yy += 18;
 		}

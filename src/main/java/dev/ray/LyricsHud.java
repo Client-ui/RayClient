@@ -51,10 +51,10 @@ public final class LyricsHud {
 			starts = Lrc.wordStarts(words);
 			prefix = new int[words.length];
 			ww = new int[words.length];
-			int space = Math.max(2, ClientFont.widthSmooth(tr, " "));
+			int space = Math.max(2, ClientFont.widthSmoothBold(tr, " "));
 			int acc = 0;
 			for (int i = 0; i < words.length; i++) {
-				ww[i] = ClientFont.widthSmooth(tr, words[i]);
+				ww[i] = ClientFont.widthSmoothBold(tr, words[i]);
 				prefix[i] = acc;
 				acc += ww[i] + space;
 			}
@@ -142,6 +142,8 @@ public final class LyricsHud {
 		long nowN = System.nanoTime();
 		float dt = lastNanos == 0L ? 0.016f : Math.min(0.1f, (nowN - lastNanos) / 1.0e9f);
 		lastNanos = nowN;
+		fontBase = 1f; // the HUD is drawn in plain GUI units
+		ClientFont.scale = 1f;
 
 		long pos = Lyrics.positionMs();
 		List<Lrc.Line> lines = Lyrics.lines;
@@ -151,11 +153,15 @@ public final class LyricsHud {
 		UI.begin(ctx, mc.textRenderer, -1, -1);
 		if (cfg.lyricsWorld) drawWords(ctx, mc, tc, cfg);
 		if (cfg.lyricsSky) drawSky(ctx, mc, tc, cfg, dt, lines, idx);
-		else skyAlpha = 0f;
+		else {
+			skyAlpha = 0f;
+			if (!SKY_WORDS.isEmpty()) SKY_WORDS.clear();
+		}
 		if (cfg.lyricsBar) drawRealBar(ctx, mc, cfg, dt);
 	}
 
 	private static void clearWorld() {
+		SKY_WORDS.clear();
 		WORDS.clear();
 		lastWord = null;
 		groupEnd = 0L;
@@ -185,6 +191,7 @@ public final class LyricsHud {
 			textScroll = 0f;
 			lineIdx = idx;
 			spawned = 0;
+			skySpawned = 0;
 			lineWall = now;
 			layout = new Layout(mc.textRenderer, idx >= 0 ? lines.get(idx).text() : "");
 			// the next line that has words (instrumental gaps are skipped)
@@ -205,6 +212,15 @@ public final class LyricsHud {
 		float span = Lrc.singMs(lines, idx);
 		lineFrac = Math.max(0f, Math.min(1f, (pos - lineStart) / span));
 
+		// Sky Lyrics (scatter): each word is sent to its own spot in the sky the moment it is sung
+		if (cfg.lyricsSky && cfg.lyricsSkyStyle == 0 && Lyrics.playing) {
+			while (skySpawned < layout.words.length && pos - (lineStart + layout.starts[skySpawned] * span) > 1500L) skySpawned++;
+			while (skySpawned < layout.words.length && pos + 60L >= lineStart + layout.starts[skySpawned] * span) {
+				spawnSkyWord(cfg, skySpawned, now);
+				skySpawned++;
+			}
+		}
+
 		if (!cfg.lyricsWorld || !Lyrics.playing) return;
 		// joined a line late (new song, seek): do not dump a pile of old words at once
 		while (spawned < layout.words.length && pos - (lineStart + layout.starts[spawned] * span) > 1500L) spawned++;
@@ -212,6 +228,48 @@ public final class LyricsHud {
 			spawnWord(mc, tc, cfg, spawned, now);
 			spawned++;
 		}
+	}
+
+	// ---------- shared text look ----------
+
+	/** The font scale of whatever surface we were called from (1 on the HUD, the menu's own scale in a settings preview). */
+	private static float fontBase = 1f;
+
+	/** Sets the font scale to k times that base, so text is baked at the size it is really shown at. */
+	private static void fs(float k) {
+		ClientFont.scale = fontBase * k;
+	}
+
+	/**
+	 * One word in the chosen look (0 glow, 1 outline, 2 clean). x0, y0 are font units inside the current matrix; unit is how many
+	 * screen units one font unit is, so the outline and halo stay about a pixel and a half thick whatever the size. The font
+	 * detail level has to be set by the caller (ClientFont.scale) so the text is baked at the size it is really shown at.
+	 */
+	private static void styledWord(DrawContext ctx, TextRenderer tr, String w, int x0, int y0, int style, int tint, int col, float alpha, float glowK, float unit) {
+		float u = Math.max(0.3f, Math.min(1f, 1.5f / Math.max(0.5f, unit)));
+		switch (style) {
+			case 1 -> { // outline: eight dark copies in a ring, so the edge is even all around
+				int o = Theme.fade(0xFF000000, 0.9f * alpha);
+				for (int i = 0; i < 8; i++) {
+					double a = i * Math.PI / 4.0;
+					ClientFont.drawSmoothBoldAt(ctx, tr, w, x0 + (float) Math.cos(a) * u, y0 + (float) Math.sin(a) * u, o);
+				}
+			}
+			case 2 -> { // clean: a soft two-step drop shadow
+				ClientFont.drawSmoothBoldAt(ctx, tr, w, x0 + u, y0 + u * 1.2f, Theme.fade(0xFF000000, 0.5f * alpha));
+				ClientFont.drawSmoothBoldAt(ctx, tr, w, x0 + u * 2f, y0 + u * 2.4f, Theme.fade(0xFF000000, 0.2f * alpha));
+			}
+			default -> { // glow: a faint coloured halo in a ring, and a small shadow so it stays readable on bright skies
+				int halo = Theme.fade(tint, 0.085f * alpha * glowK);
+				float r = u * 2f;
+				for (int i = 0; i < 6; i++) {
+					double a = i * Math.PI / 3.0;
+					ClientFont.drawSmoothBoldAt(ctx, tr, w, x0 + (float) Math.cos(a) * r, y0 + (float) Math.sin(a) * r, halo);
+				}
+				ClientFont.drawSmoothBoldAt(ctx, tr, w, x0 + u, y0 + u * 1.2f, Theme.fade(0xFF000000, 0.55f * alpha));
+			}
+		}
+		ClientFont.drawSmoothBold(ctx, tr, w, x0, y0, col, false);
 	}
 
 	// ---------- placing words in the world ----------
@@ -399,25 +457,11 @@ public final class LyricsHud {
 			Gfx.translate(ctx, a0[0], a0[1]);
 			Gfx.scale(ctx, scale, scale);
 			Gfx.translate(ctx, 0f, rise);
-			switch (cfg.lyricsWordStyle) {
-				case 1 -> { // outline
-					int o = Theme.fade(0xFF000000, 0.85f * alpha);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 - 1, y0 - 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 + 1, y0 - 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 - 1, y0 + 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 + 1, y0 + 1, o, false);
-				}
-				case 2 -> ClientFont.drawSmooth(ctx, tr, w.text, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.55f * alpha), false); // clean
-				default -> { // glow
-					int glow = Theme.fade(base, 0.22f * alpha);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 - 1, y0 - 1, glow, false);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 + 1, y0 + 1, glow, false);
-					ClientFont.drawSmooth(ctx, tr, w.text, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.5f * alpha), false);
-				}
-			}
-			ClientFont.drawSmooth(ctx, tr, w.text, x0, y0, Theme.fade(col, alpha), false);
+			fs(scale); // bake the text at the size it is really shown at: that is what keeps it sharp
+			styledWord(ctx, tr, w.text, x0, y0, cfg.lyricsWordStyle, base, Theme.fade(col, alpha), alpha, 1f, scale);
 			Gfx.pop(ctx);
 		}
+		fs(1f);
 	}
 
 	// ---------- the bar ----------
@@ -498,7 +542,11 @@ public final class LyricsHud {
 		b.timeMs = now;
 		float sc = Math.min(cfg.lyricsBarScale / 100f, 1.4f);
 		UI.begin(ctx, tr, -1, -1);
-		return Math.round(drawBar(ctx, tr, cfg, b, cx, top, sc, availW, PREVIEW_W, false) * sc);
+		float savedBase = fontBase;
+		fontBase = ClientFont.scale; // the settings page's own scale: the text is baked relative to it
+		int used = Math.round(drawBar(ctx, tr, cfg, b, cx, top, sc, availW, PREVIEW_W, false) * sc);
+		fontBase = savedBase;
+		return used;
 	}
 
 	// ---------- Lyrics Sky ----------
@@ -614,6 +662,10 @@ public final class LyricsHud {
 		// how big one font pixel looks from here (so zooming in makes the lyrics bigger, like a real object would)
 		double camYaw = Math.toRadians(free ? FreeLook.yaw : mc.player.getYaw(tp));
 		double crx = -Math.cos(camYaw), crz = -Math.sin(camYaw);
+		if (cfg.lyricsSkyStyle == 0) { // scatter: every word has its own place in the sky
+			drawScatter(ctx, mc.textRenderer, cfg, proj, cam, crx, crz, ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight(), now, skyAlpha);
+			return;
+		}
 		if (!proj.project(wx, wy, wz, SK_A) || !proj.project(wx + crx * 4.0, wy, wz + crz * 4.0, SK_B)) return;
 		float pxPerBlock = Math.abs(SK_B[0] - SK_A[0]) / 4f;
 		float s = (float) (pxPerBlock * 0.42 * cfg.lyricsSkySize / 100.0);
@@ -657,6 +709,8 @@ public final class LyricsHud {
 	private static void skyBlock(DrawContext ctx, TextRenderer tr, RayConfig cfg, Layout[] rows, int span, boolean dots, float s, float cx, float cy,
 								 float alpha, float sung, float e, long now, String meta, float prog, int screenW, float maxGlowH) {
 		int accent = Theme.accent();
+		skyS = s;
+		barK = s;
 		Layout cur = rows[2];
 		float curW = cur == null || cur.lineW <= 1 ? 120f : cur.lineW;
 		boolean anim = cfg.uiAnimations;
@@ -716,7 +770,7 @@ public final class LyricsHud {
 		if (meta != null && !meta.isEmpty()) { // artist and song above the block, small
 			float ms = 0.6f;
 			String m = fitSmooth(tr, meta, Math.round(screenW * 0.7f / s / ms));
-			int mw = Math.round(ClientFont.widthSmooth(tr, m) * ms);
+			int mw = Math.round(ClientFont.widthSmoothBold(tr, m) * ms);
 			drawScaled(ctx, tr, m, -mw / 2, Math.round(SK_Y[2 - span] - 19f + slide * 0.5f), ms, Theme.fade(Theme.mix(0xFFFFFFFF, accent, 0.35f), 0.55f * alpha));
 		}
 		if (prog >= 0f) { // a hairline of progress under it
@@ -725,7 +779,12 @@ public final class LyricsHud {
 			ctx.fill(-36, py, -36 + Math.max(1, Math.round(72f * prog)), py + 1, Theme.fade(accent, 0.9f * alpha));
 		}
 		Gfx.pop(ctx);
+		barK = 1f;
+		fs(1f);
 	}
+
+	/** Screen size of one font pixel of the sky block being drawn (used to pick the font detail level). */
+	private static float skyS = 1f;
 
 	/** One line of the sky block, centred at y, in font pixels. The part already sung is lit, word by word. */
 	private static void skyRow(DrawContext ctx, TextRenderer tr, RayConfig cfg, Layout l, float y, float rs, float alpha, float sung, long now) {
@@ -753,30 +812,172 @@ public final class LyricsHud {
 			int litCol = Theme.mix(Theme.mix(base, 0xFFFFFFFF, 0.18f), 0xFFFFFFFF, flash * 0.7f);
 			int col = Theme.fade(Theme.mix(0xFFEDEFF5, litCol, lit), alpha * (0.66f + 0.34f * lit));
 			int x0 = l.prefix[i] - l.lineW / 2, y0 = -4;
-			String w = l.words[i];
-			switch (cfg.lyricsWordStyle) {
-				case 1 -> { // outline
-					int o = Theme.fade(0xFF000000, 0.85f * alpha);
-					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 - 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 - 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 + 1, o, false);
-					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, o, false);
-				}
-				case 2 -> ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.55f * alpha), false); // clean
-				default -> { // glow
-					int glow = Theme.fade(litCol, 0.22f * alpha * (0.4f + 0.6f * lit));
-					ClientFont.drawSmooth(ctx, tr, w, x0 - 1, y0 - 1, glow, false);
-					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, glow, false);
-					ClientFont.drawSmooth(ctx, tr, w, x0 + 1, y0 + 1, Theme.fade(0xFF000000, 0.5f * alpha), false);
-				}
-			}
-			ClientFont.drawSmooth(ctx, tr, w, x0, y0, col, false);
+			fs(skyS * rs); // baked at the size it is really shown at
+			styledWord(ctx, tr, l.words[i], x0, y0, cfg.lyricsWordStyle, litCol, col, alpha, 0.4f + 0.6f * lit, skyS * rs);
 		}
+		fs(skyS);
 		Gfx.pop(ctx);
+	}
+
+	// ---------- Sky Lyrics: scatter ----------
+
+	/** A word that was sent to a spot in the sky. yaw is relative to where the sky is anchored, so the whole sky can drift with you. */
+	private static final class SkyWord {
+		String text;
+		int w, idx, n;
+		float yaw, elev, wDeg, hDeg, scale;
+		long born, die;
+	}
+
+	private static final List<SkyWord> SKY_WORDS = new ArrayList<>();
+	private static int skySpawned = 0;
+	/** Roughly how many degrees of view one font pixel covers at the default size (used to keep scattered words apart). */
+	private static final float DEG_PER_PX = 0.33f;
+
+	private static void spawnSkyWord(RayConfig cfg, int k, long now) {
+		Layout L = layout;
+		SkyWord sw = new SkyWord();
+		sw.text = L.words[k];
+		sw.w = L.ww[k];
+		sw.idx = k;
+		sw.n = L.words.length;
+		sw.born = now;
+		sw.die = now + cfg.lyricsClear * 1000L + 1500L;
+		// the same word in the same line always lands in the same place (no flicker if a line replays)
+		java.util.Random rnd = new java.util.Random(((long) lineIdx * 7919L + k * 104729L) ^ (long) L.text.hashCode());
+		sw.scale = 0.8f + rnd.nextFloat() * 0.7f;
+		if (k == L.words.length - 1) sw.scale *= 1.18f; // the last word of a line lands a little bigger
+		float size = cfg.lyricsSkySize / 100f;
+		sw.wDeg = L.ww[k] * DEG_PER_PX * size * sw.scale;
+		sw.hDeg = 11f * DEG_PER_PX * size * sw.scale;
+
+		float h = cfg.lyricsSkyHeight;
+		float eMin = Math.max(6f, h - 9f), eMax = Math.min(84f, h + 17f);
+		float halfYaw = Math.max(6f, 44f - sw.wDeg * 0.5f);
+		float bestGap = -1e9f, by = 0f, be = eMin;
+		for (int t = 0; t < 28; t++) { // try spots until one is clear of every word still up there
+			float yy = (rnd.nextFloat() * 2f - 1f) * halfYaw;
+			float ee = eMin + rnd.nextFloat() * (eMax - eMin);
+			float gapMin = 1e9f;
+			for (SkyWord o : SKY_WORDS) {
+				if (now > o.die) continue;
+				float dx = Math.abs(yy - o.yaw) - (sw.wDeg + o.wDeg) / 2f - 1.2f;
+				float dy = Math.abs(ee - o.elev) - (sw.hDeg + o.hDeg) / 2f - 0.6f;
+				gapMin = Math.min(gapMin, Math.max(dx, dy));
+			}
+			if (gapMin > bestGap) {
+				bestGap = gapMin;
+				by = yy;
+				be = ee;
+			}
+			if (gapMin > 0f) break;
+		}
+		sw.yaw = by;
+		sw.elev = be;
+		SKY_WORDS.add(sw);
+		while (SKY_WORDS.size() > 70) SKY_WORDS.remove(0);
+	}
+
+	/** Draws every scattered word, each projected from its own direction in the sky. */
+	private static void drawScatter(DrawContext ctx, TextRenderer tr, RayConfig cfg, Projection proj, Vec3d cam, double crx, double crz,
+									int sw, int sh, long now, float alpha) {
+		Iterator<SkyWord> it = SKY_WORDS.iterator();
+		while (it.hasNext()) if (now > it.next().die + 700L) it.remove();
+		if (SKY_WORDS.isEmpty()) return;
+		final double dist = 64.0;
+		for (SkyWord w : SKY_WORDS) {
+			long age = now - w.born;
+			float in = Theme.clamp01(age / 420f);
+			float out = now > w.die ? Math.max(0f, 1f - (now - w.die) / 700f) : 1f;
+			float a = Math.min(1f, in * 1.5f) * out * alpha;
+			if (a < 0.01f) continue;
+			double yaw = skyYaw + Math.toRadians(w.yaw), el = Math.toRadians(w.elev);
+			double wx = cam.x - Math.sin(yaw) * Math.cos(el) * dist, wy = cam.y + Math.sin(el) * dist, wz = cam.z + Math.cos(yaw) * Math.cos(el) * dist;
+			if (!proj.project(wx, wy, wz, SK_A) || !proj.project(wx + crx * 4.0, wy, wz + crz * 4.0, SK_B)) continue;
+			float ppb = Math.abs(SK_B[0] - SK_A[0]) / 4f;
+			float sc = ppb * 0.42f * (cfg.lyricsSkySize / 100f) * w.scale;
+			if (sc < 0.25f) continue;
+			sc = Math.min(sc, 9f);
+			float rise = cfg.lyricsAnim == 1 ? (1f - Theme.easeOutCubic(in)) * 10f : 0f;
+			float x = SK_A[0], y = SK_A[1] + rise - Math.min(8f, age / 1000f * 0.9f);
+			if (cfg.uiAnimations) y += (float) Math.sin(now / 1100.0 + w.idx * 1.7) * 1.4f;
+			if (x < -120 || x > sw + 120 || y < -60 || y > sh + 60) continue;
+			drawScatterWord(ctx, tr, cfg, w.text, w.w, x, y, sc, a, age, w.idx, w.n, now);
+		}
+		fs(1f);
+	}
+
+	/** One scattered word centred at (x, y): a soft glow, a burst of sparkles as it lands, then the word itself. sc = screen size of one font pixel. */
+	private static void drawScatterWord(DrawContext ctx, TextRenderer tr, RayConfig cfg, String text, int wFont, float x, float y, float sc, float a,
+										long age, int idx, int n, long now) {
+		int base = skyColor(cfg, idx, n, now);
+		float flash = Math.max(0f, 1f - age / 700f);
+		int lit = Theme.mix(Theme.mix(base, 0xFFFFFFFF, 0.18f), 0xFFFFFFFF, flash * 0.8f);
+		float gScale = cfg.lyricsAnim == 2 ? 1f : 0.55f + 0.45f * Theme.easeOutBack(Theme.clamp01(age / 420f));
+		float s2 = sc * gScale;
+		if (cfg.lyricsSkyGlow && age < 2800L) {
+			float k = 1f - age / 2800f;
+			UI.softGlow(Math.round(x), Math.round(y), Math.round(wFont * s2 * 0.75f) + 10, Math.round(8f * s2) + 6, Theme.mix(base, 0xFFFFFFFF, 0.15f), 0.22f * a * k);
+		}
+		if (cfg.lyricsSkySparkles && age < 750L) {
+			float k = age / 750f;
+			for (int i = 0; i < 5; i++) {
+				double ang = i * 1.2566 + idx * 0.9;
+				float r = (4f + 20f * k) * Math.max(1f, s2 * 0.6f) + wFont * s2 * 0.18f;
+				int px = Math.round(x + (float) Math.cos(ang) * r * 1.5f), py = Math.round(y + (float) Math.sin(ang) * r * 0.7f);
+				float sa = (1f - k) * a;
+				ctx.fill(px - 1, py, px + 2, py + 1, Theme.fade(Theme.mix(base, 0xFFFFFFFF, 0.6f), sa * 0.55f));
+				ctx.fill(px, py - 1, px + 1, py + 2, Theme.fade(Theme.mix(base, 0xFFFFFFFF, 0.6f), sa * 0.55f));
+				ctx.fill(px, py, px + 1, py + 1, Theme.fade(0xFFFFFFFF, sa));
+			}
+		}
+		Gfx.push(ctx);
+		Gfx.translate(ctx, x, y);
+		Gfx.scale(ctx, s2, s2);
+		fs(s2);
+		styledWord(ctx, tr, text, -wFont / 2, -4, cfg.lyricsWordStyle, lit, Theme.fade(lit, a), a, 1f, s2);
+		Gfx.pop(ctx);
+		fs(1f);
+	}
+
+	/** The settings preview of the scatter: words land in different places, one after another, then fade. */
+	private static void drawScatterPreview(DrawContext ctx, TextRenderer tr, RayConfig cfg, long now, int x, int y, int w, int h) {
+		final long per = 4200L, life = 6600L;
+		long cycle = now / per;
+		float size = 0.7f + 0.3f * cfg.lyricsSkySize / 100f;
+		for (int back = 1; back >= 0; back--) {
+			long ln = cycle - back;
+			Layout l = previewL[(int) Math.floorMod(ln, (long) PREVIEW_LINES.length)];
+			long lineStart = ln * per;
+			for (int k = 0; k < l.words.length; k++) {
+				long born = lineStart + (long) (l.starts[k] * 3600f);
+				long age = now - born;
+				if (age < 0 || age > life) continue;
+				float out = age > life - 700L ? (life - age) / 700f : 1f;
+				float a = Math.min(1f, Theme.clamp01(age / 420f) * 1.5f) * out;
+				java.util.Random r = new java.util.Random(ln * 7919L + k * 104729L);
+				int slot = (int) Math.floorMod(k * 5L + ln * 7L, 12L); // a 4 x 3 grid with some jitter keeps the previews from overlapping
+				float px = x + w * ((slot % 4 + 0.5f) / 4f + (r.nextFloat() - 0.5f) * 0.07f);
+				float py = y + h * (0.12f + 0.20f * (slot / 4) + 0.10f + (r.nextFloat() - 0.5f) * 0.05f);
+				float sc = Math.min(1.5f, (0.55f + r.nextFloat() * 0.4f) * size);
+				drawScatterWord(ctx, tr, cfg, l.words[k], l.ww[k], px, py, sc, a, age, k, l.words.length, now);
+			}
+		}
+		fs(1f);
 	}
 
 	/** The settings preview of the sky: a night scene with the sample lines hanging in it, singing along on a loop. */
 	public static void drawSkyPreview(DrawContext ctx, TextRenderer tr, Ui ui, int x, int y, int w, int h) {
+		float savedBase = fontBase;
+		fontBase = ClientFont.scale; // the settings page's own scale: the text is baked relative to it
+		try {
+			skyPreview(ctx, tr, ui, x, y, w, h);
+		} finally {
+			fontBase = savedBase;
+		}
+	}
+
+	private static void skyPreview(DrawContext ctx, TextRenderer tr, Ui ui, int x, int y, int w, int h) {
 		RayConfig cfg = RayConfig.get();
 		long now = System.currentTimeMillis();
 		int accent = Theme.accent();
@@ -797,6 +998,11 @@ public final class LyricsHud {
 			for (int i = 0; i < PREVIEW_LINES.length; i++) previewL[i] = new Layout(tr, PREVIEW_LINES[i]);
 		}
 		final long per = 4200L;
+		if (cfg.lyricsSkyStyle == 0) {
+			UI.begin(ctx, tr, -1, -1);
+			drawScatterPreview(ctx, tr, cfg, now, x, y, w, h - 8);
+			return;
+		}
 		int which = (int) ((now / per) % PREVIEW_LINES.length);
 		long local = now % per;
 		Layout[] rows = new Layout[5];
@@ -895,7 +1101,7 @@ public final class LyricsHud {
 		// line to line, and a line that is still too long scrolls sideways with the singing instead of shrinking.
 		Layout cur = b.cur;
 		int avail = Math.max(120, Math.round(screenW * 0.7f / sc)) - (pill ? 62 : 20);
-		int tw = ClientFont.widthSmooth(tr, cur.text);
+		int tw = ClientFont.widthSmoothBold(tr, cur.text);
 		if (real && b.message == null) songMaxW = Math.max(songMaxW, tw);
 		int ref = real ? Math.max(songMaxW, 200) : Math.max(tw, 200);
 		float s = 1f;
@@ -911,6 +1117,8 @@ public final class LyricsHud {
 		if (real) barTotalH = totalH;
 
 		boolean scaled = Math.abs(sc - 1f) > 0.01f;
+		barK = scaled ? sc : 1f;
+		fs(barK);
 		if (scaled) {
 			Gfx.push(ctx);
 			Gfx.translate(ctx, (float) cx, (float) top);
@@ -983,27 +1191,29 @@ public final class LyricsHud {
 		if (showNext) {
 			String nx = fitSmooth(tr, b.nextText, Math.round(screenW * 0.6f / sc));
 			float ns = 0.85f;
-			int nw = Math.round(ClientFont.widthSmooth(tr, nx) * ns);
+			int nw = Math.round(ClientFont.widthSmoothBold(tr, nx) * ns);
 			drawScaled(ctx, tr, nx, cx - nw / 2, y2 + 1, ns, Theme.fade(0xFFFFFFFF, 0.42f * A * (0.6f + 0.4f * e)));
 			y2 += 14;
 		}
 		if (showMeta) {
 			String info = b.artist.isEmpty() ? b.title : b.artist + " - " + b.title;
 			String time = cfg.lyricsProgress && b.durMs > 0 ? "   " + clock(b.posMs) + " / " + clock(b.durMs) : "";
-			info = fitSmooth(tr, info, Math.max(80, Math.round(screenW * 0.5f / sc) - ClientFont.widthSmooth(tr, time)));
+			info = fitSmooth(tr, info, Math.max(80, Math.round(screenW * 0.5f / sc) - ClientFont.widthSmoothBold(tr, time)));
 			float is = 0.8f;
-			int iw = Math.round(ClientFont.widthSmooth(tr, info + time) * is);
+			int iw = Math.round(ClientFont.widthSmoothBold(tr, info + time) * is);
 			int ix = cx - iw / 2;
 			drawScaled(ctx, tr, info, ix, y2 + 1, is, Theme.fade(Theme.DIM, 0.9f * A));
-			if (!time.isEmpty()) drawScaled(ctx, tr, time, ix + Math.round(ClientFont.widthSmooth(tr, info) * is), y2 + 1, is, Theme.fade(Theme.MUTE, 0.9f * A));
+			if (!time.isEmpty()) drawScaled(ctx, tr, time, ix + Math.round(ClientFont.widthSmoothBold(tr, info) * is), y2 + 1, is, Theme.fade(Theme.MUTE, 0.9f * A));
 		}
 
 		if (scaled) Gfx.pop(ctx);
+		barK = 1f;
+		fs(1f);
 		return totalH;
 	}
 
 	private static String fitSmooth(TextRenderer tr, String s, int maxW) {
-		while (s.length() > 4 && ClientFont.widthSmooth(tr, s) > maxW) s = s.substring(0, s.length() - 2).trim() + "...";
+		while (s.length() > 4 && ClientFont.widthSmoothBold(tr, s) > maxW) s = s.substring(0, s.length() - 2).trim() + "...";
 		return s;
 	}
 
@@ -1013,7 +1223,7 @@ public final class LyricsHud {
 	 */
 	private static void drawLine(DrawContext ctx, TextRenderer tr, String text, Layout lay, int areaX, int areaW, int y, float s, int dim,
 								 float sungFrac, int accent, float litAlpha, boolean shadowed) {
-		int tw = Math.round(ClientFont.widthSmooth(tr, text) * s);
+		int tw = Math.round(ClientFont.widthSmoothBold(tr, text) * s);
 		int tx = areaX + (areaW - tw) / 2;
 		float sungPx = 0f;
 		if (lay != null && lay.words.length > 0 && sungFrac >= 0f) {
@@ -1035,21 +1245,39 @@ public final class LyricsHud {
 
 		int clipW = Math.round(sungPx * s);
 		if (clipW <= 0) return;
-		ctx.enableScissor(Math.max(areaX, tx), y - 3, Math.min(areaX + areaW, tx + clipW), y + 14);
-		drawScaled(ctx, tr, text, tx, y, s, Theme.fade(0xFFFFFFFF, litAlpha));
-		UI.rect(tx, y + 11, clipW, 1, Theme.fade(accent, 0.7f * litAlpha));
-		ctx.disableScissor();
+		// the lit part grows left to right; its leading edge fades in over a few pixels instead of cutting hard
+		int left = Math.max(areaX, tx), right = Math.min(areaX + areaW, tx + clipW);
+		int solid = Math.max(left, right - 6);
+		if (solid > left) {
+			ctx.enableScissor(left, y - 3, solid, y + 14);
+			drawScaled(ctx, tr, text, tx, y, s, Theme.fade(0xFFFFFFFF, litAlpha));
+			ctx.disableScissor();
+		}
+		for (int i = 0; i < 3; i++) {
+			int a = Math.max(left, right - 6 + i * 2), b = Math.min(right, right - 4 + i * 2);
+			if (b <= a) continue;
+			ctx.enableScissor(a, y - 3, b, y + 14);
+			drawScaled(ctx, tr, text, tx, y, s, Theme.fade(0xFFFFFFFF, litAlpha * (0.78f - i * 0.22f)));
+			ctx.disableScissor();
+		}
+		UI.rect(left, y + 11, Math.max(0, right - left), 1, Theme.fade(accent, 0.7f * litAlpha));
 	}
 
+	/** Scale of the bar's own matrix while it is drawn (so text inside it is baked at the real size). */
+	private static float barK = 1f;
+
 	private static void drawScaled(DrawContext ctx, TextRenderer tr, String text, int x, int y, float s, int color) {
+		fs(barK * s);
 		if (Math.abs(s - 1f) < 0.01f) {
-			ClientFont.drawSmooth(ctx, tr, text, x, y, color, false);
+			ClientFont.drawSmoothBold(ctx, tr, text, x, y, color, false);
+			fs(barK);
 			return;
 		}
 		Gfx.push(ctx);
 		Gfx.translate(ctx, (float) x, (float) y);
 		Gfx.scale(ctx, s, s);
-		ClientFont.drawSmooth(ctx, tr, text, 0, 0, color, false);
+		ClientFont.drawSmoothBold(ctx, tr, text, 0, 0, color, false);
 		Gfx.pop(ctx);
+		fs(barK);
 	}
 }

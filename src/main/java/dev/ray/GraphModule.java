@@ -41,16 +41,20 @@ public class GraphModule extends HudModule {
 	public void draw(DrawContext ctx, MinecraftClient mc, TextRenderer tr) {
 		int accent = accentColor();
 		drawBg(ctx, x, y, w, h);
-		if (accentBar()) ctx.fill(x, y, x + 2, y + h, accent);
+		drawAccentBar(ctx, x, y, h);
 		int max = floorMax;
 		for (int v : hist) max = Math.max(max, v);
-		int area = Math.max(8, h - 14);
+		int area = Math.max(8, h - 16);
+		int base = y + h - 4;
+		ctx.fill(x + 4, base, x + w - 4, base + 1, Theme.fade(0xFFFFFFFF, 0.14f)); // baseline
 		for (int i = 0; i < hist.length; i++) {
 			int v = hist[(idx + i) % hist.length];
 			int bar = Math.max(0, Math.min(area, v * area / max));
+			if (bar <= 0) continue;
 			int bx = x + 4 + i * 2;
-			ctx.fill(bx, y + h - 3 - bar, bx + 2, y + h - 3, Theme.withAlpha(accent, 0xCC));
+			float age = i / (float) (hist.length - 1); // older bars on the left fade out, the newest is brightest
+			ctx.fillGradient(bx, base - bar, bx + 1, base, Theme.fade(accent, 0.35f + 0.65f * age), Theme.fade(accent, 0.12f + 0.2f * age));
 		}
-		drawText(ctx, tr, label + " " + current, x + 5, y + 2, textColor());
+		drawText(ctx, tr, label + " " + current, x + 6, y + 2, textColor());
 	}
 }

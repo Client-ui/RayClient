@@ -176,7 +176,8 @@ public class RayConfig {
 	// Lyric Sync: Spotify lyrics in the top middle of the screen and as floating words in the world
 	public boolean lyricsOn = false;
 	public boolean lyricsBar = true;
-	public boolean lyricsWorld = true;
+	/** Words popping up where your crosshair points. Off by default: the clean top bar is the default look. */
+	public boolean lyricsWorld = false;
 	public boolean lyricsShowTitle = true;
 	/** 0 = Stack (words build up lines where you looked), 1 = Trail (every word lands at your crosshair). */
 	public int lyricsMode = 0;
@@ -209,7 +210,10 @@ public class RayConfig {
 	/** 0 = one colour, 1 = rainbow, 2 = gradient across each line. */
 	public int lyricsColorMode = 0;
 	// Lyrics Sky: the lyrics hang high in the sky, anchored in the world
+	/** Off by default. Turn it on in Lyrics settings; the words then scatter across the sky as they are sung. */
 	public boolean lyricsSky = false;
+	/** 0 = scatter (each word lands somewhere else in the sky as it is sung), 1 = poster (a fixed block of lines). */
+	public int lyricsSkyStyle = 0;
 	/** 0 = drift (the sky block slowly turns to follow you when you turn far away), 1 = fixed (stays where it was placed). */
 	public int lyricsSkyFollow = 0;
 	/** Size of the sky lyrics in percent. */
@@ -399,6 +403,12 @@ public class RayConfig {
 			clientFont = 1;
 			uiSchema = 5;
 		}
+		if (uiSchema < 6) { // lyrics in the sky and floating words are opt-in now: they start switched off, once
+			lyricsSky = false;
+			lyricsWorld = false;
+			uiSchema = 6;
+		}
+		lyricsSkyStyle = clamp(lyricsSkyStyle, 0, 1);
 		accent = clamp(accent, 0, Theme.COLORS.length - 1);
 		hudOpacity = clamp(hudOpacity, 0, 100);
 		uiGlass = clamp(uiGlass, 40, 100);
@@ -507,7 +517,7 @@ public class RayConfig {
 			loaded.totalSeconds = old.totalSeconds;
 			loaded.favorites = old.favorites;
 			loaded.lastDeath = old.lastDeath;
-			loaded.uiSchema = 5;
+			loaded.uiSchema = 6; // a saved profile keeps its own lyrics choices
 			if (loaded.modules == null) loaded.modules = new HashMap<>();
 			if (loaded.positions == null) loaded.positions = new HashMap<>();
 			if (loaded.styles == null) loaded.styles = new HashMap<>();

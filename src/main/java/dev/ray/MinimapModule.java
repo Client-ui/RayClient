@@ -139,6 +139,14 @@ public class MinimapModule extends HudModule {
 		} else {
 			ctx.fill(x, y, x + w, y + h, 0xFF0B0B0F);
 		}
+		// soft vignette toward the edges and a faint inner light edge, so the map sits in its frame instead of being pasted on
+		int vg = Math.max(6, w / 10);
+		ctx.fillGradient(x, y, x + w, y + vg, 0x66000000, 0x00000000);
+		ctx.fillGradient(x, y + h - vg, x + w, y + h, 0x00000000, 0x66000000);
+		ctx.fill(x, y, x + 1, y + h, 0x1AFFFFFF);
+		ctx.fill(x + w - 1, y, x + w, y + h, 0x1AFFFFFF);
+		ctx.fill(x, y, x + w, y + 1, 0x1AFFFFFF);
+		ctx.fill(x, y + h - 1, x + w, y + h, 0x1AFFFFFF);
 		if (accentBar()) ctx.fill(x, y, x + w, y + 1, accentColor());
 
 		double px = mc.player.getX(), pz = mc.player.getZ();
@@ -176,10 +184,15 @@ public class MinimapModule extends HudModule {
 		Gfx.push(ctx);
 		Gfx.translate(ctx, (float) (x + half), (float) (y + half));
 		Gfx.rotate(ctx, (float) (Math.toRadians(mc.player.getYaw()) + Math.PI));
-		ctx.fill(-3, -5, 4, 2, 0x66000000);
+		for (int[] o : new int[][]{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) { // a dark outline so the arrow reads on any terrain
+			for (int i = 0; i < 5; i++) ctx.fill(-(i / 2) + o[0], -4 + i + o[1], (i / 2) + 1 + o[0], -3 + i + o[1], 0xAA000000);
+		}
 		for (int i = 0; i < 5; i++) ctx.fill(-(i / 2), -4 + i, (i / 2) + 1, -3 + i, 0xFFFFFFFF);
 		Gfx.pop(ctx);
 
-		if (opt("north") == 1) ClientFont.draw(ctx, tr, "N", x + w / 2 - 2, y + 2, 0xFFFFFFFF, true);
+		if (opt("north") == 1) {
+			roundFill(ctx, x + w / 2 - 6, y + 3, 12, 12, 6, 0xAA000000);
+			ClientFont.draw(ctx, tr, "N", x + w / 2 - ClientFont.width(tr, "N") / 2, y + 5, 0xFFFF6B6B, false);
+		}
 	}
 }

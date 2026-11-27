@@ -38,23 +38,24 @@ public class TargetInfoModule extends HudModule {
 		line1 = name + (dist ? String.format("  %.1fm", d) : "");
 		line2 = String.format("HP %.1f / %.1f", hp, max);
 		ratio = Math.max(0.0f, Math.min(1.0f, hp / max));
-		w = Math.max(80, Math.max(ClientFont.width(tr, line1), ClientFont.width(tr, line2)) + 8);
-		h = 23 + (bar ? 5 : 0);
+		w = Math.max(84, Math.max(ClientFont.width(tr, line1), ClientFont.width(tr, line2)) + 14);
+		h = 25 + (bar ? 6 : 0);
 		return true;
 	}
 
 	@Override
 	public void draw(DrawContext ctx, MinecraftClient mc, TextRenderer tr) {
 		drawBg(ctx, x, y, w, h);
-		if (accentBar()) ctx.fill(x, y, x + 2, y + h, accentColor());
-		drawText(ctx, tr, line1, x + 5, y + 2, textColor());
-		drawText(ctx, tr, line2, x + 5, y + 13, textColor());
+		drawAccentBar(ctx, x, y, h);
+		int tx = x + (accentBar() ? 7 : 6);
+		drawText(ctx, tr, line1, tx, y + 3, textColor());
+		drawText(ctx, tr, line2, tx, y + 14, Theme.fade(textColor(), 0.7f));
 		if (bar) {
-			int bx = x + 5, bw = w - 10, by = y + h - 5;
-			ctx.fill(bx, by, bx + bw, by + 3, 0x66000000);
-			int g = (int) (255 * ratio);
-			int col = 0xFF000000 | ((255 - g) << 16) | (g << 8);
-			ctx.fill(bx, by, bx + (int) (bw * ratio), by + 3, col);
+			int bx = tx, bw = w - (tx - x) - 5, by = y + h - 6;
+			roundFill(ctx, bx, by, bw, 3, 1, 0x66000000);
+			// green when healthy, through amber, to red when low
+			int col = ratio > 0.5f ? Theme.mix(0xFFF2B84B, 0xFF4ADE9A, (ratio - 0.5f) * 2f) : Theme.mix(0xFFFF5D6C, 0xFFF2B84B, ratio * 2f);
+			roundFill(ctx, bx, by, Math.max(ratio > 0f ? 2 : 0, Math.round(bw * ratio)), 3, 1, col);
 		}
 	}
 }

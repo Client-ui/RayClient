@@ -41,8 +41,8 @@ public class TextModule extends HudModule {
 				lines = l;
 				int mw = 0;
 				for (String s : l) mw = Math.max(mw, ClientFont.width(tr, s));
-				w = mw + 8;
-				h = l.size() * 12 - 1;
+				w = mw + 12;
+				h = l.size() * 12 + 1;
 			}
 			return true;
 		}
@@ -62,20 +62,24 @@ public class TextModule extends HudModule {
 
 	@Override
 	public void draw(DrawContext ctx, MinecraftClient mc, TextRenderer tr) {
-		int accent = accentColor();
-		boolean bg = hasBg(), bar = accentBar(), shadow = shadow();
-		int bgCol = bgColor(), text = textColor();
-		int yy = y;
+		// one continuous panel and one accent bar for the whole module (no stripes between its lines)
+		drawBg(ctx, x, y, w, h);
+		drawAccentBar(ctx, x, y, h);
+		int text = textColor();
+		int dim = Theme.fade(text, 0.62f);
+		int tx = x + (accentBar() ? 7 : 6);
+		int yy = y + 2;
 		for (int i = 0, n = lines.size(); i < n; i++) {
-			if (bg) {
-				// first and last row get softly cut outer corners
-				boolean first = i == 0, last = i == n - 1;
-				ctx.fill(x + (first ? 1 : 0), yy, x + w - (first ? 1 : 0), yy + 1, bgCol);
-				ctx.fill(x, yy + 1, x + w, yy + 10, bgCol);
-				ctx.fill(x + (last ? 1 : 0), yy + 10, x + w - (last ? 1 : 0), yy + 11, bgCol);
+			String line = lines.get(i);
+			int split = line.indexOf(": ");
+			if (split > 0 && split < line.length() - 2) {
+				// "FPS: 60": the label is quieter than the value, so the number is what you read at a glance
+				String label = line.substring(0, split + 1), value = line.substring(split + 2);
+				drawText(ctx, tr, label, tx, yy + 1, dim);
+				drawText(ctx, tr, value, tx + ClientFont.width(tr, label + " "), yy + 1, text);
+			} else {
+				drawText(ctx, tr, line, tx, yy + 1, text);
 			}
-			if (bar) ctx.fill(x, yy, x + 2, yy + 11, accent);
-			drawText(ctx, tr, lines.get(i), x + 5, yy + 2, text);
 			yy += 12;
 		}
 	}

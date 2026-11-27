@@ -159,6 +159,11 @@ public final class FontOverride {
 		return variant("inter", real());
 	}
 
+	/** Inter SemiBold at the right detail for the current size: the face the lyrics are drawn in (clearer than regular on busy scenes). */
+	public static Identifier smoothBoldId() {
+		return variant("interbold", real());
+	}
+
 	/** Applies the "for Minecraft" switch and face (needs the font hook). Cheap; safe to call every tick. */
 	public static void update() {
 		if (!(manager instanceof RayFontOverrides access)) return;

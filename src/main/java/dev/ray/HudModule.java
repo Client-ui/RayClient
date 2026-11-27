@@ -107,13 +107,37 @@ public abstract class HudModule {
 		else ClientFont.draw(ctx, tr, s, x, y, color, shadow());
 	}
 
-	/** The module background: a flat rectangle with softly cut corners. */
+	/** A filled rounded rectangle made of non-overlapping rows (so a translucent colour never double-blends at the corners). */
+	protected static void roundFill(DrawContext ctx, int x, int y, int w, int h, int r, int c) {
+		if (w <= 0 || h <= 0) return;
+		r = Math.min(r, Math.min(w, h) / 2);
+		if (r <= 0) {
+			ctx.fill(x, y, x + w, y + h, c);
+			return;
+		}
+		ctx.fill(x, y + r, x + w, y + h - r, c);
+		for (int i = 0; i < r; i++) {
+			double dy = r - i - 0.5;
+			int inset = r - (int) Math.round(Math.sqrt((double) r * r - dy * dy));
+			ctx.fill(x + inset, y + i, x + w - inset, y + i + 1, c);
+			ctx.fill(x + inset, y + h - 1 - i, x + w - inset, y + h - i, c);
+		}
+	}
+
+	/** The module background: a rounded panel with a faint light edge along the top so it reads as a surface, not a hole. */
 	protected void drawBg(DrawContext ctx, int x, int y, int w, int h) {
 		if (!hasBg()) return;
 		int c = bgColor();
-		ctx.fill(x + 1, y, x + w - 1, y + h, c);
-		ctx.fill(x, y + 1, x + 1, y + h - 1, c);
-		ctx.fill(x + w - 1, y + 1, x + w, y + h - 1, c);
+		roundFill(ctx, x, y, w, h, 3, c);
+		int a = (c >>> 24);
+		if (a > 24 && w > 10) ctx.fill(x + 3, y, x + w - 3, y + 1, Theme.fade(0xFFFFFFFF, 0.10f * a / 255f));
+	}
+
+	/** The accent bar down the left edge of a module: slim, inset from the corners, one piece for the whole module. */
+	protected void drawAccentBar(DrawContext ctx, int x, int y, int h) {
+		if (!accentBar() || h < 5) return;
+		int c = accentColor();
+		ctx.fill(x + 1, y + 2, x + 3, y + h - 2, c);
 	}
 	public int opt(String key) { return Modules.opt(id, key); }
 

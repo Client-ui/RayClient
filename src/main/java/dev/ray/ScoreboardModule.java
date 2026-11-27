@@ -26,11 +26,11 @@ public class ScoreboardModule extends HudModule {
 	public void draw(DrawContext ctx, MinecraftClient mc, TextRenderer tr) {
 		RayConfig cfg = RayConfig.get();
 		int accent = Theme.accent();
-		ctx.fill(x, y, x + w, y + h, 0x66000000);
-		ctx.fill(x, y, x + w, y + 12, Theme.withAlpha(accent, 0x99));
-		ClientFont.draw(ctx, tr, "Scoreboard", x + 4, y + 2, 0xFFFFFFFF, false);
+		roundFill(ctx, x, y, w, h, 3, 0x66000000);
+		roundFill(ctx, x, y, w, 13, 3, Theme.withAlpha(accent, 0x99));
+		ClientFont.draw(ctx, tr, "Scoreboard", x + 5, y + 3, 0xFFFFFFFF, false);
 		for (int i = 0; i < 6; i++) {
-			ctx.fill(x + 4, y + 18 + i * 11, x + w - 4 - (i % 3) * 14, y + 26 + i * 11, 0x33FFFFFF);
+			roundFill(ctx, x + 5, y + 19 + i * 11, w - 10 - (i % 3) * 14, 7, 2, 0x33FFFFFF);
 		}
 		String s = "Scale " + cfg.scoreboardScale + "%";
 		ClientFont.draw(ctx, tr, s, x + w - 4 - ClientFont.width(tr, s), y + h - 10, 0xFFC4C4CE, false);

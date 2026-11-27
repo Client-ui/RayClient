@@ -36,9 +36,21 @@ public class KeystrokesModule extends HudModule {
 		if (opt("space") == 1) key(ctx, tr, "SPACE", x, next, w, 14, mc.options.jumpKey.isPressed());
 	}
 
+	private final java.util.Map<Integer, Float> glow = new java.util.HashMap<>();
+
 	private void key(DrawContext ctx, TextRenderer tr, String label, int kx, int ky, int kw, int kh, boolean down) {
-		int idle = hasBg() ? bgColor() : 0x33000000;
-		ctx.fill(kx, ky, kx + kw, ky + kh, down ? Theme.withAlpha(accentColor(), 0xCC) : idle);
-		ClientFont.draw(ctx, tr, label, kx + (kw - ClientFont.width(tr, label)) / 2, ky + (kh - 8) / 2, textColor(), false);
+		// each key eases between idle and pressed instead of snapping
+		int slot = kx * 4001 + ky;
+		float cur = glow.getOrDefault(slot, 0f);
+		cur += ((down ? 1f : 0f) - cur) * 0.35f;
+		if (Math.abs(cur - (down ? 1f : 0f)) < 0.02f) cur = down ? 1f : 0f;
+		glow.put(slot, cur);
+
+		int idle = hasBg() ? bgColor() : 0x55000000;
+		int accent = accentColor();
+		roundFill(ctx, kx, ky, kw, kh, 3, Theme.mix(idle, Theme.withAlpha(accent, 0xDD), cur));
+		if (cur < 0.5f) ctx.fill(kx + 3, ky, kx + kw - 3, ky + 1, Theme.fade(0xFFFFFFFF, 0.10f * (1f - cur * 2f)));
+		int txt = Theme.mix(textColor(), Ui.onAccent(), cur);
+		ClientFont.drawOutlined(ctx, tr, label, kx + (kw - ClientFont.width(tr, label)) / 2, ky + (kh - 8) / 2, cur > 0.5f ? Theme.fade(txt, 1f) : txt);
 	}
 }

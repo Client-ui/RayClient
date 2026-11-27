@@ -209,6 +209,27 @@ public final class ClientFont {
 		return widthOn(SMOOTH, FontOverride.smoothId(), tr, s);
 	}
 
+	// ---- smooth SemiBold (Lyric Sync) ----
+
+	private static final Face SMOOTH_BOLD = new Face();
+
+	/** Inter SemiBold. Set {@link #scale} to the on-screen size of one unit first so the sharpest detail level is used. */
+	public static void drawSmoothBold(DrawContext ctx, TextRenderer tr, String s, int x, int y, int color, boolean shadow) {
+		drawOn(SMOOTH_BOLD, FontOverride.smoothBoldId(), ctx, tr, s, x, y, color, shadow);
+	}
+
+	public static int widthSmoothBold(TextRenderer tr, String s) {
+		return widthOn(SMOOTH_BOLD, FontOverride.smoothBoldId(), tr, s);
+	}
+
+	/** Same as {@link #drawSmoothBold} but at fractional coordinates (used for soft outlines and glows). */
+	public static void drawSmoothBoldAt(DrawContext ctx, TextRenderer tr, String s, float x, float y, int color) {
+		Gfx.push(ctx);
+		Gfx.translate(ctx, x, y);
+		drawSmoothBold(ctx, tr, s, 0, 0, color, false);
+		Gfx.pop(ctx);
+	}
+
 	// ---- already-built texts pass straight through ----
 
 	public static void draw(DrawContext ctx, TextRenderer tr, Text t, int x, int y, int color, boolean shadow) {

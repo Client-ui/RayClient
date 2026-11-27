@@ -21,12 +21,12 @@ public class InventoryModule extends HudModule {
 	@Override
 	public void draw(DrawContext ctx, MinecraftClient mc, TextRenderer tr) {
 		drawBg(ctx, x, y, w, h);
-		if (accentBar()) ctx.fill(x, y, x + w, y + 1, accentColor());
+		if (accentBar()) ctx.fill(x + 3, y, x + w - 3, y + 1, accentColor());
 		boolean slots = opt("slots") == 1;
 		for (int r = 0; r < 3; r++) {
 			for (int c = 0; c < 9; c++) {
 				int ix = x + 2 + c * 18, iy = y + 2 + r * 18;
-				if (slots) ctx.fill(ix, iy, ix + 16, iy + 16, 0x33FFFFFF);
+				if (slots) roundFill(ctx, ix, iy, 16, 16, 2, 0x26FFFFFF);
 				ItemStack s = mc.player.getInventory().getStack(9 + r * 9 + c);
 				if (s.isEmpty()) continue;
 				ctx.drawItem(s, ix, iy);
